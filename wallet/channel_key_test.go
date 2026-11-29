@@ -176,3 +176,17 @@ func TestChannelPrivateKeyDerivesTheAccountsChannelKeys(t *testing.T) {
 		t.Fatalf("a foreign key: key = %v, err = %v", found, err)
 	}
 }
+
+// ExtendedKeyForTest is an extended public key of a throwaway account: the generator's key with a chain code
+// of the given byte.
+func ExtendedKeyForTest(t *testing.T, chain byte) string {
+	t.Helper()
+	key, err := ParseExtendedPublicKey(publicKeyG)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range key.chainCode {
+		key.chainCode[i] = chain
+	}
+	return key.String()
+}

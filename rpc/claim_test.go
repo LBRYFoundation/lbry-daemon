@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"encoding/hex"
+	"lbry/daemon/wallet"
 	"slices"
 	"testing"
 )
@@ -172,5 +173,22 @@ func TestConvertProtobufToClaimShowsTheChannelPublicKey(t *testing.T) {
 	value, _ := claim["value"].(map[string]any)
 	if claim["value_type"] != "channel" || value["public_key"] != hex.EncodeToString(publicKey) {
 		t.Fatalf("value_type %v, value %v", claim["value_type"], value)
+	}
+}
+
+// A claim shows the address that holds it, which is what channel_import compares with its export.
+func TestConvertProtobufToClaimShowsTheHoldingAddress(t *testing.T) {
+	txid := make([]byte, 32)
+	txid[0] = 3
+	displayed := hex.EncodeToString(txid)
+	claim := convertProtobufToClaim(map[int]any{1: txid}, map[string]any{
+		displayed: []any{claimTransaction(t, "@name", []byte{0, 0x12, 0x00}), map[string]any{}},
+	})
+	// claimTransaction pays to the hash of twenty zero bytes.
+	if want := wallet.AddressFromHash160(make([]byte, 20)); claim["address"] != want {
+		t.Errorf("address %v, want %s", claim["address"], want)
+	}
+	if scriptAddress([]byte{1, 2, 3}) != "" || scriptAddress(make([]byte, 40)) != "" {
+		t.Error("a script that does not end in a payment has an address")
 	}
 }
