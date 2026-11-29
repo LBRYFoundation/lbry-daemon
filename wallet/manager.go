@@ -3,10 +3,11 @@ package wallet
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"lbry/daemon/auth"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -35,7 +36,8 @@ func (walletManager *DefaultWalletManager) Load() error {
 
 	var wallets []*Wallet
 	for _, entry := range entries {
-		if entry.IsDir() {
+		// Temporary files of a save start with a dot.
+		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
 		file := filepath.Join(walletManager.directory, entry.Name())
@@ -93,9 +95,11 @@ func (walletManager *DefaultWalletManager) ReadList(user *auth.User) []*Wallet {
 }
 
 func (walletManager *DefaultWalletManager) Update(user *auth.User, wallet *Wallet) bool {
-	fmt.Println(json.Marshal(wallet))
-	// TODO: Implement
-	return false
+	if err := walletManager.Save(wallet); err != nil {
+		log.Printf("Could not save the wallet %q: %v", wallet.ID, err)
+		return false
+	}
+	return true
 }
 
 func (walletManager *DefaultWalletManager) Delete(user *auth.User, id string) bool {
