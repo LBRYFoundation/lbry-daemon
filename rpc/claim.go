@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"encoding/hex"
+	"lbry/daemon/wallet"
 	"slices"
 )
 
@@ -41,14 +42,19 @@ func convertProtobufToClaim(protobuf map[int]any, transactions map[string]any) m
 	var claimScript *ClaimScript
 
 	// The claim is the output at its position; without one, the last claim script of the transaction.
+	var claimOutputScript []byte
 	for i, o := range output {
 		script, _ := parseClaimScript(o.Script)
 		if script != nil && (claimScript == nil || !noutOk || i == int(nout)) {
 			claimScript = script
+			claimOutputScript = o.Script
 		}
 	}
 	if claimScript == nil {
 		return claim
+	}
+	if address := scriptAddress(claimOutputScript); address != "" {
+		claim["address"] = address
 	}
 
 	// The claim data starts with a version byte: 0 is an unsigned claim and the protobuf follows, 1 is a claim
@@ -347,4 +353,17 @@ func protoBytesList(message map[int]any, field int) []string {
 		}
 	}
 	return list
+}
+
+// scriptAddress is the address a claim script pays to: the pay-to-public-key-hash that ends it.
+func scriptAddress(script []byte) string {
+	const length = 25 // OP_DUP OP_HASH160 <20 bytes> OP_EQUALVERIFY OP_CHECKSIG
+	if len(script) < length {
+		return ""
+	}
+	tail := script[len(script)-length:]
+	if tail[0] != 0x76 || tail[1] != 0xa9 || tail[2] != 0x14 || tail[23] != 0x88 || tail[24] != 0xac {
+		return ""
+	}
+	return wallet.AddressFromHash160(tail[3:23])
 }
