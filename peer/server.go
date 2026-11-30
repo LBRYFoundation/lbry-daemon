@@ -79,7 +79,7 @@ func (peerServer PeerServer) getAvailableBlobs(requestedBlobs []string) []string
 	var availableBlobs []string
 
 	for _, requestedBlob := range requestedBlobs {
-		_, ok := peerServer.blobManager.Get(requestedBlob)
+		_, ok := peerServer.blobManager.Local(requestedBlob)
 		if ok {
 			availableBlobs = append(availableBlobs, requestedBlob)
 		}
@@ -94,7 +94,7 @@ func getBlobDataPaymentRate(blobDataPaymentRate float64) string {
 }
 
 func (peerServer PeerServer) getRequestedBlob(requestedBlob string) (map[string]any, []byte) {
-	blobData, ok := peerServer.blobManager.Get(requestedBlob)
+	blobData, ok := peerServer.blobManager.Local(requestedBlob)
 	if ok {
 		return map[string]any{
 			"blob_hash": requestedBlob,

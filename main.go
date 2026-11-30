@@ -23,8 +23,16 @@ func main() {
 	//blob.NewManager(node)
 
 	authManager := &auth.AuthManager{}
-	blobManager := &blob.BlobManager{
-		Blobs: map[string][]byte{},
+	blobDirectory, err := blob.DefaultDirectory()
+	if err != nil {
+		fmt.Println("Cannot find the blob directory:", err)
+		return
+	}
+	blobManager := blob.NewBlobManager(blobDirectory, 0)
+	err = blobManager.Load()
+	if err != nil {
+		fmt.Println("Cannot open the blob directory:", err)
+		return
 	}
 	walletManager := &wallet.WalletManager{}
 
