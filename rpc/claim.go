@@ -9,6 +9,9 @@ func convertProtobufToClaim(protobuf map[int]any, transactions map[string]any) m
 	claim := map[string]any{}
 
 	claim["type"] = "claim"
+	// Every claim has meta, even when the hub names no more than the claim, as a channel reference in the
+	// metadata of another claim does. The app reads claim.meta of a channel without checking it is there.
+	claim["meta"] = map[string]any{}
 
 	// The hub's protobuf has the transaction hash in internal byte order. The caller has already reversed it
 	// in place for the transaction lookup, so it is the txid as written now.
