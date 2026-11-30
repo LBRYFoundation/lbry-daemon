@@ -109,6 +109,9 @@ func TestConvertProtobufToClaimAddsTheSigningChannel(t *testing.T) {
 	if channel["name"] != "@creator" || channel["txid"] != channelID || channel["value_type"] != "channel" {
 		t.Errorf("unexpected channel: %v", channel)
 	}
+	if meta, ok := channel["meta"].(map[string]any); !ok || meta == nil {
+		t.Errorf("the channel has no meta, the app reads it: %v", channel["meta"])
+	}
 	if id, _ := channel["claim_id"].(string); len(id) != 40 || channel["permanent_url"] != "lbry://@creator#"+id {
 		t.Errorf("channel claim id / url: %v", channel)
 	}
