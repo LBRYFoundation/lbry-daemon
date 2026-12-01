@@ -11,6 +11,7 @@ import "lbry/daemon/reflector"
 import "lbry/daemon/rpc"
 import "lbry/daemon/wallet"
 import "net"
+import "path/filepath"
 import "strconv"
 import "sync"
 
@@ -19,15 +20,23 @@ var wg sync.WaitGroup
 func main() {
 	config := settings.InitializeConfiguration()
 
-	node, _ := dht.NewNode(4444)
-	//blob.NewManager(node)
-
 	authManager := &auth.AuthManager{}
 	blobDirectory, err := blob.DefaultDirectory()
 	if err != nil {
 		fmt.Println("Cannot find the blob directory:", err)
 		return
 	}
+
+	// The node keeps its ID across restarts. Without a usable file it still runs, with a new ID each time.
+	nodeID, err := dht.LoadNodeID(filepath.Join(filepath.Dir(blobDirectory), "dht_node_id"))
+	var node *dht.Node
+	if err != nil {
+		fmt.Println("Cannot save the DHT node ID:", err)
+		node, _ = dht.NewNode(4444)
+	} else {
+		node, _ = dht.NewNodeWithID(4444, nodeID)
+	}
+
 	blobManager := blob.NewBlobManager(blobDirectory, 0)
 	err = blobManager.Load()
 	if err != nil {

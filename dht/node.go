@@ -193,10 +193,15 @@ type Node struct {
 	tokenSecret [HashSize]byte // random secret for token generation
 }
 
+// NewNode makes a node with a random ID.
 func NewNode(udpPort int) (*Node, error) {
 	var id [HashSize]byte
 	rand.Read(id[:])
+	return NewNodeWithID(udpPort, id)
+}
 
+// NewNodeWithID makes a node with the given ID, see LoadNodeID.
+func NewNodeWithID(udpPort int, id [HashSize]byte) (*Node, error) {
 	var secret [HashSize]byte
 	rand.Read(secret[:])
 
