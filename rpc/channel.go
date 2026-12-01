@@ -36,6 +36,12 @@ func hubClaimSearch(params any) ([]map[string]any, uint64, bool, error) {
 	decodedProtobuf, _ := DecodeRawProto(decodedBase64)
 
 	claims, ok := decodedProtobuf[1].([]any)
+	if !ok {
+		// The decoder gives a repeated field as a list only from the second value on: one result is a bare message.
+		if single, isMessage := decodedProtobuf[1].(map[int]any); isMessage {
+			claims, ok = []any{single}, true
+		}
+	}
 
 	txIDs := []string{}
 	if ok {
