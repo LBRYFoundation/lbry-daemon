@@ -911,20 +911,18 @@ func handleJSONRPCMessageClaimSearch(rpcServer *RPCServer, w http.ResponseWriter
 	decodedBase64, _ := base64.StdEncoding.DecodeString(encoded)
 	decodedProtobuf, _ := DecodeRawProto(decodedBase64)
 
-	claims, ok := decodedProtobuf[1].([]any)
+	claims := hubClaims(decodedProtobuf)
 
 	txIDs := []string{}
 
-	if ok {
-		for _, claim := range claims {
-			claimMap := claim.(map[int]any)
-			txidValue, txidOk := claimMap[1]
-			if txidOk {
-				txidBytes := txidValue.([]byte)
-				slices.Reverse(txidBytes)
-				txID := hex.EncodeToString(txidBytes)
-				txIDs = append(txIDs, txID)
-			}
+	for _, claim := range claims {
+		claimMap := claim.(map[int]any)
+		txidValue, txidOk := claimMap[1]
+		if txidOk {
+			txidBytes := txidValue.([]byte)
+			slices.Reverse(txidBytes)
+			txID := hex.EncodeToString(txidBytes)
+			txIDs = append(txIDs, txID)
 		}
 	}
 
@@ -949,14 +947,12 @@ func handleJSONRPCMessageClaimSearch(rpcServer *RPCServer, w http.ResponseWriter
 
 	var items []map[string]any = []map[string]any{}
 
-	if ok {
-		for _, claim := range claims {
-			claimMap := claim.(map[int]any)
+	for _, claim := range claims {
+		claimMap := claim.(map[int]any)
 
-			item := convertProtobufToClaim(claimMap, transactionData)
+		item := convertProtobufToClaim(claimMap, transactionData)
 
-			items = append(items, item)
-		}
+		items = append(items, item)
 	}
 
 	totalItems, _ := (decodedProtobuf[3]).(uint64)

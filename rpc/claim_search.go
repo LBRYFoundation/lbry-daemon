@@ -133,3 +133,16 @@ func migrateOrderBy(orderBy any) []any {
 	}
 	return migrated
 }
+
+// hubClaims is the claims of a hub's search reply. The decoder gives a repeated field as a list only from the second
+// value on, so a search with exactly one result has a single message in place of a list, which used to read as no
+// results at all.
+func hubClaims(decoded map[int]any) []any {
+	switch claims := decoded[1].(type) {
+	case []any:
+		return claims
+	case map[int]any:
+		return []any{claims}
+	}
+	return nil
+}

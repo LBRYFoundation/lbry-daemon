@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"encoding/json"
+	"google.golang.org/protobuf/encoding/protowire"
 	"reflect"
 	"testing"
 )
@@ -200,5 +201,40 @@ func TestTotalPages(t *testing.T) {
 	fifty := mustQuery(t, map[string]any{"page_size": json.Number("50")})
 	if fifty.totalPages(101) != 3 {
 		t.Fatalf("%d", fifty.totalPages(101))
+	}
+}
+
+// A search with one result decodes to a single message, not a list of one: it must still be a result.
+func TestHubClaimsReadsOneResultTwoResultsAndNone(t *testing.T) {
+	claim := func(txidByte byte) []byte {
+		return protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), append([]byte{txidByte}, make([]byte, 31)...))
+	}
+	reply := func(claims ...[]byte) map[int]any {
+		var raw []byte
+		for _, c := range claims {
+			raw = protowire.AppendBytes(protowire.AppendTag(raw, 1, protowire.BytesType), c)
+		}
+		raw = protowire.AppendVarint(protowire.AppendTag(raw, 3, protowire.VarintType), 7)
+		decoded, err := DecodeRawProto(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decoded
+	}
+
+	for count := 0; count <= 3; count++ {
+		var claims [][]byte
+		for i := 0; i < count; i++ {
+			claims = append(claims, claim(byte(i+1)))
+		}
+		got := hubClaims(reply(claims...))
+		if len(got) != count {
+			t.Fatalf("%d claims in the reply, read %d", count, len(got))
+		}
+		for _, one := range got {
+			if _, ok := one.(map[int]any); !ok {
+				t.Fatalf("a claim is %T, want a message", one)
+			}
+		}
 	}
 }
