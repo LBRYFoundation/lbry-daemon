@@ -208,7 +208,7 @@ func handleJSONRPCMessageChannelList(rpcServer *RPCServer, w http.ResponseWriter
 	items := []map[string]any{}
 	for start := 0; start < len(ids); start += hubClaimSearchLimit {
 		chunk := ids[start:min(start+hubClaimSearchLimit, len(ids))]
-		found, _, _, err := hubClaimSearch(map[string]any{"claim_id": chunk, "claim_type": "channel", "page_size": len(chunk)})
+		found, _, _, err := hubClaimSearch(channelSearchParams(chunk))
 		if err != nil {
 			sendErrorResponse(w, 502, err.Error())
 			return
@@ -246,4 +246,10 @@ func handleJSONRPCMessageChannelList(rpcServer *RPCServer, w http.ResponseWriter
 		delete(result, "total_pages")
 	}
 	sendResultResponse(w, result)
+}
+
+// channelSearchParams asks the hub for the channels with these claim ids. The hub reads a list of ids from
+// "claim_ids"; under "claim_id", which is for one id, a list makes it answer "internal server error".
+func channelSearchParams(claimIDs []string) map[string]any {
+	return map[string]any{"claim_ids": claimIDs, "claim_type": "channel", "page_size": len(claimIDs)}
 }
