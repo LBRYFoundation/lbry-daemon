@@ -22,7 +22,19 @@ var wg sync.WaitGroup
 func main() {
 	config := settings.InitializeConfiguration()
 
-	node, _ := dht.NewNode(4444)
+	// The node keeps its ID across restarts. Without a usable file it still runs, with a new ID each time.
+	var node *dht.Node
+	nodeIDPath, err := dht.DefaultNodeIDPath()
+	var nodeID [dht.HashSize]byte
+	if err == nil {
+		nodeID, err = dht.LoadNodeID(nodeIDPath)
+	}
+	if err != nil {
+		fmt.Println("Cannot keep the DHT node ID:", err)
+		node, _ = dht.NewNode(4444)
+	} else {
+		node, _ = dht.NewNodeWithID(4444, nodeID)
+	}
 	//blob.NewManager(node)
 
 	authManager := auth.NewDefaultAuthManager()
