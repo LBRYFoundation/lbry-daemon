@@ -13,7 +13,6 @@ import (
 	"lbry/daemon/dht"
 	"lbry/daemon/settings"
 	"lbry/daemon/wallet"
-	"math"
 	"math/rand"
 	"net"
 	"net/http"
@@ -887,11 +886,17 @@ func claimSearchPaging(params any) (int64, int64) {
 
 func handleJSONRPCMessageClaimSearch(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	// Relaxed
+	query, err := newClaimSearchQuery(params)
+	if err != nil {
+		sendErrorResponse(w, -32602, err.Error())
+		return
+	}
+
 	searchResp, err := SendJSON(TMP_HUB_HOSTNAME, 50001, map[string]any{
 		"jsonrpc": "2.0",
 		"id":      rand.Int() + 1,
 		"method":  "blockchain.claimtrie.search",
-		"params":  params,
+		"params":  query.hubParams,
 	})
 	if err != nil {
 		sendErrorResponse(w, 502, "The hub did not answer: "+err.Error())
@@ -954,21 +959,18 @@ func handleJSONRPCMessageClaimSearch(rpcServer *RPCServer, w http.ResponseWriter
 		}
 	}
 
-	totalItems, okTotal := (decodedProtobuf[3]).(uint64)
+	totalItems, _ := (decodedProtobuf[3]).(uint64)
 
-	page, pageSize := claimSearchPaging(params)
-	var totalItemsFloat float64 = 0
-	if okTotal {
-		totalItemsFloat = float64(totalItems)
+	result := map[string]any{
+		"items":     items,
+		"page":      query.page,
+		"page_size": query.pageSize,
 	}
-
-	sendResultResponse(w, map[string]any{
-		"items":       items,
-		"page":        page,
-		"page_size":   pageSize,
-		"total_items": totalItems,
-		"total_pages": math.Ceil(totalItemsFloat / float64(pageSize)),
-	})
+	if !query.noTotals {
+		result["total_items"] = totalItems
+		result["total_pages"] = query.totalPages(totalItems)
+	}
+	sendResultResponse(w, result)
 }
 
 func handleJSONRPCMessageCollectionAbandon(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
