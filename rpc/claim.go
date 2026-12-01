@@ -2,7 +2,10 @@ package rpc
 
 import (
 	"encoding/hex"
+	"lbry/daemon/wallet"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 func convertProtobufToClaim(protobuf map[int]any, transactions map[string]any) map[string]any {
@@ -39,12 +42,14 @@ func convertProtobufToClaim(protobuf map[int]any, transactions map[string]any) m
 
 	output, _ := parseTxOutputs(transactionBytes)
 	var claimScript *ClaimScript
+	var claimAmount uint64 // the LBC in the claim's own output
 
 	// The claim is the output at its position; without one, the last claim script of the transaction.
 	for i, o := range output {
 		script, _ := parseClaimScript(o.Script)
 		if script != nil && (claimScript == nil || !noutOk || i == int(nout)) {
 			claimScript = script
+			claimAmount = o.Amount
 		}
 	}
 	if claimScript == nil {
@@ -74,6 +79,13 @@ func convertProtobufToClaim(protobuf map[int]any, transactions map[string]any) m
 	}
 	claim["claim_id"] = hex.EncodeToString(claimID)
 	claim["name"] = claimScript.Name
+	claim["normalized_name"] = strings.ToLower(claimScript.Name)
+	claim["amount"] = wallet.FormatLBC(int64(claimAmount))
+	if claimScript.ClaimID != nil {
+		claim["claim_op"] = "update"
+	} else {
+		claim["claim_op"] = "create"
+	}
 	claim["permanent_url"] = "lbry://" + claimScript.Name + "#" + hex.EncodeToString(claimID)
 
 	heightValue, heightOk := protobuf[3]
@@ -112,17 +124,23 @@ func convertProtobufToClaim(protobuf map[int]any, transactions map[string]any) m
 			claimMeta["creation_height"] = creationHeight
 		}
 
-		activationHeightValue, activationHeightOk := meta[7]
-		if activationHeightOk {
-			activationHeight := activationHeightValue.(uint64)
+		// The hub's ClaimMeta (result.proto): activation 8, expiration 9, claims_in_channel 10, reposted 11 (a
+		// count), and the amounts 20 and 21 in dewies, which the SDK gives as LBC strings.
+		if activationHeight, ok := protoUint(meta, 8); ok {
 			claimMeta["activation_height"] = activationHeight
 		}
-
-		repostedValue, repostedOk := meta[11]
-		if repostedOk {
-			reposted := repostedValue.(uint64) != 0
-			claimMeta["reposted"] = reposted
+		if expirationHeight, ok := protoUint(meta, 9); ok {
+			claimMeta["expiration_height"] = expirationHeight
 		}
+		if claimsInChannel, ok := protoUint(meta, 10); ok {
+			claimMeta["claims_in_channel"] = claimsInChannel
+		}
+		reposted, _ := protoUint(meta, 11)
+		claimMeta["reposted"] = reposted
+		effective, _ := protoUint(meta, 20)
+		claimMeta["effective_amount"] = wallet.FormatLBC(int64(effective))
+		support, _ := protoUint(meta, 21)
+		claimMeta["support_amount"] = wallet.FormatLBC(int64(support))
 
 		claim["meta"] = claimMeta
 
@@ -130,6 +148,15 @@ func convertProtobufToClaim(protobuf map[int]any, transactions map[string]any) m
 		// output. Its claim is read from the same transaction batch, so the caller has to have asked for it.
 		if channelRef, ok := meta[1].(map[int]any); ok {
 			if channel := convertChannelReference(channelRef, transactions); channel != nil {
+				// The channel's own metadata is not sent, but its names are the front of the claim's: the
+				// short url is "@channel#a/claim#b" and the channel is the part before the slash.
+				for _, field := range []string{"short_url", "canonical_url"} {
+					if url, ok := claim[field].(string); ok {
+						if channelURL, _, found := strings.Cut(strings.TrimPrefix(url, "lbry://"), "/"); found {
+							channel[field] = "lbry://" + channelURL
+						}
+					}
+				}
 				claim["signing_channel"] = channel
 				// The hub only names a channel for a claim whose signature it has checked.
 				claim["is_channel_signature_valid"] = true
@@ -162,6 +189,10 @@ func convertProtobufToClaim(protobuf map[int]any, transactions map[string]any) m
 			if sdHash, ok := protoBytes(source, 6); ok {
 				sourceValue["sd_hash"] = hex.EncodeToString(sdHash)
 			}
+			// The SDK gives the size as a string.
+			if size, ok := protoUint(source, 3); ok {
+				sourceValue["size"] = strconv.FormatUint(size, 10)
+			}
 			claimValue["source"] = sourceValue
 		}
 
@@ -173,6 +204,9 @@ func convertProtobufToClaim(protobuf map[int]any, transactions map[string]any) m
 		}
 		if licenseURL, ok := protoBytes(stream, 4); ok {
 			claimValue["license_url"] = string(licenseURL)
+		}
+		if releaseTime, ok := protoUint(stream, 5); ok {
+			claimValue["release_time"] = strconv.FormatUint(releaseTime, 10)
 		}
 
 		feeValue, feeOk := stream[6]
@@ -205,24 +239,34 @@ func convertProtobufToClaim(protobuf map[int]any, transactions map[string]any) m
 			claimValue["fee"] = fee
 		}
 
-		// Temporary
+		// A stream is one of image (10), video (11), audio (12) or software (13), each with what is known of
+		// the media; anything else is a document.
 		claimValue["stream_type"] = "document"
-
-		_, hasStreamTypeImage := stream[10]
-		if hasStreamTypeImage {
-			claimValue["stream_type"] = "image"
-		}
-		_, hasStreamTypeVideo := stream[11]
-		if hasStreamTypeVideo {
-			claimValue["stream_type"] = "video"
-		}
-		_, hasStreamTypeAudio := stream[11]
-		if hasStreamTypeAudio {
-			claimValue["stream_type"] = "audio"
-		}
-		_, hasStreamTypeSoftware := stream[13]
-		if hasStreamTypeSoftware {
-			claimValue["stream_type"] = "software"
+		for _, candidate := range []struct {
+			field int
+			kind  string
+		}{{10, "image"}, {11, "video"}, {12, "audio"}, {13, "software"}} {
+			field, kind := candidate.field, candidate.kind
+			if _, ok := stream[field]; !ok {
+				continue
+			}
+			claimValue["stream_type"] = kind
+			media := map[string]any{}
+			details, _ := stream[field].(map[int]any)
+			switch kind {
+			case "image":
+				copyUint(media, "width", details, 1)
+				copyUint(media, "height", details, 2)
+			case "video":
+				copyUint(media, "width", details, 1)
+				copyUint(media, "height", details, 2)
+				copyUint(media, "duration", details, 3)
+			case "audio":
+				copyUint(media, "duration", details, 1)
+			}
+			if len(media) > 0 {
+				claimValue[kind] = media
+			}
 		}
 	}
 
@@ -244,6 +288,25 @@ func convertProtobufToClaim(protobuf map[int]any, transactions map[string]any) m
 		}
 
 		claimValue["thumbnail"] = thumbnail
+	}
+
+	if languages := protoBytesList(decodedProtobufClaimData, 12); len(languages) > 0 {
+		claimValue["languages"] = languages
+	}
+
+	// A channel (field 2 of the claim): the cover, website and email it shows.
+	if channelValue, ok := decodedProtobufClaimData[2].(map[int]any); ok {
+		if email, ok := protoBytes(channelValue, 2); ok {
+			claimValue["email"] = string(email)
+		}
+		if website, ok := protoBytes(channelValue, 3); ok {
+			claimValue["website_url"] = string(website)
+		}
+		if cover, ok := channelValue[4].(map[int]any); ok {
+			if url, ok := protoBytes(cover, 5); ok {
+				claimValue["cover"] = map[string]any{"url": string(url)}
+			}
+		}
 	}
 
 	if tags := protoBytesList(decodedProtobufClaimData, 11); len(tags) > 0 {
@@ -341,4 +404,17 @@ func protoBytesList(message map[int]any, field int) []string {
 		}
 	}
 	return list
+}
+
+// protoUint is the value of a varint field.
+func protoUint(message map[int]any, field int) (uint64, bool) {
+	value, ok := message[field].(uint64)
+	return value, ok
+}
+
+// copyUint sets the key of target from a varint field, when the field is there.
+func copyUint(target map[string]any, key string, message map[int]any, field int) {
+	if value, ok := protoUint(message, field); ok {
+		target[key] = value
+	}
 }

@@ -1,7 +1,9 @@
 package rpc
 
 import (
+	"bytes"
 	"encoding/hex"
+	"google.golang.org/protobuf/encoding/protowire"
 	"slices"
 	"testing"
 )
@@ -153,5 +155,164 @@ func TestConvertProtobufToClaimReadsTextThatLooksLikeAMessage(t *testing.T) {
 	}
 	if value["author"] != "a" {
 		t.Errorf("author %v", value["author"])
+	}
+}
+
+func protoField(number protowire.Number, value []byte) []byte {
+	return protowire.AppendBytes(protowire.AppendTag(nil, number, protowire.BytesType), value)
+}
+
+func protoVarint(number protowire.Number, value uint64) []byte {
+	return protowire.AppendVarint(protowire.AppendTag(nil, number, protowire.VarintType), value)
+}
+
+func join(parts ...[]byte) []byte {
+	var all []byte
+	for _, part := range parts {
+		all = append(all, part...)
+	}
+	return all
+}
+
+// claimOf builds an unsigned claim of the given stream message and returns it as convertProtobufToClaim gives it.
+func claimOf(t *testing.T, stream []byte, meta map[int]any) map[string]any {
+	t.Helper()
+	txid := make([]byte, 32)
+	txid[0] = 7
+	displayed := hex.EncodeToString(txid)
+	data := join([]byte{0}, protoField(1, stream), protoField(8, []byte("A title")), protoField(12, []byte("en")))
+	protobuf := map[int]any{1: txid}
+	if meta != nil {
+		protobuf[7] = meta
+	}
+	return convertProtobufToClaim(protobuf, map[string]any{
+		displayed: []any{claimTransaction(t, "a-video", data), map[string]any{}},
+	})
+}
+
+func TestConvertProtobufToClaimReadsWhatTheAppShowsOnACard(t *testing.T) {
+	sdHash := bytes.Repeat([]byte{0xab}, 48)
+	stream := join(
+		protoField(1, join(protoVarint(3, 123456789), protoField(4, []byte("video/mp4")), protoField(6, sdHash))),
+		protoVarint(5, 1700000000),
+		protoField(11, join(protoVarint(1, 1920), protoVarint(2, 1080), protoVarint(3, 754))),
+	)
+	meta := map[int]any{
+		3:  []byte("a-video#b"),
+		8:  uint64(1200),
+		9:  uint64(1999999),
+		11: uint64(3),
+		20: uint64(150000000),
+		21: uint64(100000),
+	}
+	claim := claimOf(t, stream, meta)
+
+	value, _ := claim["value"].(map[string]any)
+	if value["stream_type"] != "video" {
+		t.Errorf("stream_type %v, want video: a video is not an audio", value["stream_type"])
+	}
+	source, _ := value["source"].(map[string]any)
+	if source["size"] != "123456789" || source["sd_hash"] != hex.EncodeToString(sdHash) {
+		t.Errorf("source %v", source)
+	}
+	if value["release_time"] != "1700000000" {
+		t.Errorf("release_time %v", value["release_time"])
+	}
+	if video, _ := value["video"].(map[string]any); video["width"] != uint64(1920) || video["height"] != uint64(1080) || video["duration"] != uint64(754) {
+		t.Errorf("video %v", value["video"])
+	}
+	if languages, _ := value["languages"].([]string); len(languages) != 1 || languages[0] != "en" {
+		t.Errorf("languages %v", value["languages"])
+	}
+
+	// The amount of the claim's own output (the test transaction has 1 dewey).
+	if claim["amount"] != "0.00000001" || claim["claim_op"] != "create" || claim["normalized_name"] != "a-video" {
+		t.Errorf("amount %v, claim_op %v, normalized_name %v", claim["amount"], claim["claim_op"], claim["normalized_name"])
+	}
+
+	got, _ := claim["meta"].(map[string]any)
+	want := map[string]any{
+		"activation_height": uint64(1200),
+		"expiration_height": uint64(1999999),
+		"reposted":          uint64(3),
+		"effective_amount":  "1.5",
+		"support_amount":    "0.001",
+	}
+	for key, expected := range want {
+		if got[key] != expected {
+			t.Errorf("meta[%s] = %v, want %v", key, got[key], expected)
+		}
+	}
+	if _, ok := got["creation_height"]; ok {
+		t.Errorf("creation_height was not sent, so it is not made up")
+	}
+}
+
+func TestConvertProtobufToClaimKnowsEachStreamType(t *testing.T) {
+	for _, test := range []struct {
+		field protowire.Number
+		kind  string
+	}{{10, "image"}, {11, "video"}, {12, "audio"}, {13, "software"}} {
+		claim := claimOf(t, join(protoField(test.field, protoVarint(1, 5))), nil)
+		if value, _ := claim["value"].(map[string]any); value["stream_type"] != test.kind {
+			t.Errorf("field %d: stream_type %v, want %s", test.field, value["stream_type"], test.kind)
+		}
+	}
+	if value, _ := claimOf(t, protoVarint(5, 1), nil)["value"].(map[string]any); value["stream_type"] != "document" {
+		t.Errorf("a stream with no media is a document, got %v", value["stream_type"])
+	}
+	// Audio has a duration.
+	audio, _ := claimOf(t, protoField(12, protoVarint(1, 245)), nil)["value"].(map[string]any)
+	if media, _ := audio["audio"].(map[string]any); media["duration"] != uint64(245) {
+		t.Errorf("audio %v", audio["audio"])
+	}
+}
+
+// The app shows a creator only when the signing channel has an amount, so the channel must carry it.
+func TestConvertProtobufToClaimGivesTheSigningChannelAnAmountAndUrls(t *testing.T) {
+	streamHash, channelHash := make([]byte, 32), make([]byte, 32)
+	for i := range streamHash {
+		streamHash[i] = byte(i + 1)
+		channelHash[i] = byte(100 + i)
+	}
+	streamID, channelID := hex.EncodeToString(reverseBytes(streamHash)), hex.EncodeToString(reverseBytes(channelHash))
+
+	signed := append([]byte{1}, make([]byte, 84)...)
+	signed = append(signed, 0x0a, 0x03, 0x12, 0x01, 0x61)
+	channelData := join([]byte{0}, protoField(2, join(protoField(3, []byte("https://example.com")), protoField(4, protoField(5, []byte("https://example.com/cover.png"))))))
+	transactions := map[string]any{
+		streamID:  []any{claimTransaction(t, "video", signed), map[string]any{}},
+		channelID: []any{claimTransaction(t, "@creator", channelData), map[string]any{}},
+	}
+	protobuf := map[int]any{
+		1: append([]byte(nil), streamHash...),
+		7: map[int]any{
+			1: map[int]any{1: append([]byte(nil), channelHash...)},
+			3: []byte("@creator#a/video#b"),
+			4: []byte("@creator#abc/video#bcd"),
+		},
+	}
+	// As the handlers do before the lookup: the channel's hash is reversed in place, then the claim's.
+	if channelReferenceTxID(protobuf) != channelID {
+		t.Fatal("channel txid")
+	}
+	slices.Reverse(protobuf[1].([]byte))
+
+	channel, _ := convertProtobufToClaim(protobuf, transactions)["signing_channel"].(map[string]any)
+	if channel == nil {
+		t.Fatal("no signing_channel")
+	}
+	if channel["amount"] != "0.00000001" {
+		t.Errorf("amount %v: the app shows no creator without one", channel["amount"])
+	}
+	if channel["short_url"] != "lbry://@creator#a" || channel["canonical_url"] != "lbry://@creator#abc" || channel["normalized_name"] != "@creator" {
+		t.Errorf("urls: %v %v %v", channel["short_url"], channel["canonical_url"], channel["normalized_name"])
+	}
+	value, _ := channel["value"].(map[string]any)
+	if value["website_url"] != "https://example.com" {
+		t.Errorf("channel value %v", value)
+	}
+	if cover, _ := value["cover"].(map[string]any); cover["url"] != "https://example.com/cover.png" {
+		t.Errorf("cover %v", value["cover"])
 	}
 }
