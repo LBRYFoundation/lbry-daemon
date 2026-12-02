@@ -1615,6 +1615,13 @@ func handleJSONRPCMessageSettingsSet(rpcServer *RPCServer, w http.ResponseWriter
 
 func handleJSONRPCMessageStatus(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	// Relaxed
+	servers, active := rpcServer.hubs.Status()
+	available := 0
+	for _, server := range servers {
+		if server["availability"] == true {
+			available++
+		}
+	}
 	sendResultResponse(w, map[string]any{
 		"disk_space": map[string]any{
 			"content_blobs_storage_used_mb": 123,
@@ -1625,6 +1632,11 @@ func handleJSONRPCMessageStatus(rpcServer *RPCServer, w http.ResponseWriter, req
 			"analyze_audio_volume": nil,
 		},
 		"is_running": true,
+		"wallet": map[string]any{
+			"servers":           servers,
+			"available_servers": available,
+			"active_server":     active,
+		},
 	})
 }
 
