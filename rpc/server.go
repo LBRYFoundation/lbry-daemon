@@ -540,11 +540,64 @@ func handleJSONRPCMessageAccountSet(rpcServer *RPCServer, w http.ResponseWriter,
 	handleUnauthorized(w)
 }
 
+// walletAndAccounts reads wallet_id and account_id the way the address commands do: the account asked for, or every
+// account of the wallet. It answers the error itself and says so with ok false.
+func walletAndAccounts(rpcServer *RPCServer, w http.ResponseWriter, user *auth.User, paramsMap map[string]any) ([]*wallet.Account, bool) {
+	walletID, err := GetStringParameter(paramsMap, "wallet_id", false, wallet.DEFAULT_WALLET)
+	if err != nil {
+		sendErrorResponse(w, 400, err.Error())
+		return nil, false
+	}
+	walletObj := rpcServer.walletManager.Read(user, walletID)
+	if walletObj == nil {
+		sendErrorResponse(w, 400, "Wallet does not exist.")
+		return nil, false
+	}
+	if !HasParameter(paramsMap, "account_id") {
+		return walletObj.Accounts, true
+	}
+	accountID, err := GetStringParameter(paramsMap, "account_id", true, "")
+	if err != nil {
+		sendErrorResponse(w, 400, err.Error())
+		return nil, false
+	}
+	account := walletObj.GetAccountByID(accountID)
+	if account == nil {
+		sendErrorResponse(w, 400, "Account does not exist.")
+		return nil, false
+	}
+	return []*wallet.Account{account}, true
+}
+
 func handleJSONRPCMessageAddressIsMine(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	user, authenticated := rpcServer.authManager.ValidateUser(req)
 	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
+		paramsMap, paramsMapOk := params.(map[string]any)
+		if !paramsMapOk {
+			sendErrorResponse(w, 400, "Parameters not present.")
+			return
+		}
+		address, err := GetStringParameter(paramsMap, "address", true, "")
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		accounts, ok := walletAndAccounts(rpcServer, w, user, paramsMap)
+		if !ok {
+			return
+		}
+		for _, account := range accounts {
+			mine, err := wallet.IsMine(rpcServer.hub, account, address)
+			if err != nil {
+				sendErrorResponse(w, 502, "The wallet server did not answer: "+err.Error())
+				return
+			}
+			if mine {
+				sendResultResponse(w, true)
+				return
+			}
+		}
+		sendResultResponse(w, false)
 		return
 	}
 	handleUnauthorized(w)
@@ -553,8 +606,50 @@ func handleJSONRPCMessageAddressIsMine(rpcServer *RPCServer, w http.ResponseWrit
 func handleJSONRPCMessageAddressList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	user, authenticated := rpcServer.authManager.ValidateUser(req)
 	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
+		paramsMap, paramsMapOk := params.(map[string]any)
+		if !paramsMapOk {
+			paramsMap = map[string]any{}
+		}
+		accounts, ok := walletAndAccounts(rpcServer, w, user, paramsMap)
+		if !ok {
+			return
+		}
+		filter, err := GetStringParameter(paramsMap, "address", false, "")
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		page, err := GetIntegerParameter(paramsMap, "page", false, 1)
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		pageSize, err := GetIntegerParameter(paramsMap, "page_size", false, DefaultPageSize)
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		items := []any{}
+		for _, account := range accounts {
+			listed, err := wallet.AccountAddresses(rpcServer.hub, account)
+			if err != nil {
+				sendErrorResponse(w, 502, "The wallet server did not answer: "+err.Error())
+				return
+			}
+			for _, address := range listed {
+				if filter != "" && address.Address != filter {
+					continue
+				}
+				items = append(items, map[string]any{
+					"address":    address.Address,
+					"account":    address.AccountID,
+					"chain":      address.Chain,
+					"pubkey":     address.PublicKey,
+					"used_times": address.UsedTimes,
+				})
+			}
+		}
+		sendResultResponse(w, Paginate(items, uint(max(page, 0)), uint(max(pageSize, 0))).ToMap())
 		return
 	}
 	handleUnauthorized(w)
@@ -563,8 +658,25 @@ func handleJSONRPCMessageAddressList(rpcServer *RPCServer, w http.ResponseWriter
 func handleJSONRPCMessageAddressUnused(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	user, authenticated := rpcServer.authManager.ValidateUser(req)
 	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
+		paramsMap, paramsMapOk := params.(map[string]any)
+		if !paramsMapOk {
+			paramsMap = map[string]any{}
+		}
+		accounts, ok := walletAndAccounts(rpcServer, w, user, paramsMap)
+		if !ok {
+			return
+		}
+		if len(accounts) == 0 {
+			sendErrorResponse(w, 400, "The wallet has no account.")
+			return
+		}
+		// Like the SDK: the account asked for, else the default one, which is the first.
+		address, err := wallet.UnusedAddress(rpcServer.hub, accounts[0])
+		if err != nil {
+			sendErrorResponse(w, 502, "The wallet server did not answer: "+err.Error())
+			return
+		}
+		sendResultResponse(w, address)
 		return
 	}
 	handleUnauthorized(w)
