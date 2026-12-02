@@ -1,27 +1,31 @@
 package stream
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"lbry/daemon/blob"
 	"net"
 	"net/http"
 	"runtime/debug"
 	"strings"
+	"time"
 )
 
 type StreamServer struct {
-	blobManager *blob.BlobManager
-	httpServer  http.Server
+	// fetch returns a blob, downloading it when it is not stored.
+	fetch      func(blobHash string) ([]byte, bool)
+	httpServer http.Server
 }
 
 func NewContentServer(blobManager *blob.BlobManager) *StreamServer {
+	return newServer(blobManager.Get)
+}
+
+func newServer(fetch func(blobHash string) ([]byte, bool)) *StreamServer {
 	contentServeMux := http.NewServeMux()
 
 	server := &StreamServer{
-		blobManager: blobManager,
-		httpServer:  http.Server{Handler: contentServeMux},
+		fetch:      fetch,
+		httpServer: http.Server{Handler: contentServeMux},
 	}
 
 	contentServeMux.HandleFunc("/stream/{sd_hash}", server.handleStream)
@@ -43,7 +47,6 @@ func (contentServer *StreamServer) handleStream(w http.ResponseWriter, req *http
 	w.Header().Set("Access-Control-Allow-Headers", "Range")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Expose-Headers", "Accept-Ranges, Content-Length, Content-Range")
-	//w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Server", "LBRYd/"+info.Main.Version)
 
 	if strings.EqualFold(req.Method, "OPTIONS") {
@@ -51,7 +54,7 @@ func (contentServer *StreamServer) handleStream(w http.ResponseWriter, req *http
 		return
 	}
 
-	if strings.EqualFold(req.Method, "GET") {
+	if strings.EqualFold(req.Method, "GET") || strings.EqualFold(req.Method, "HEAD") {
 		sdHash := req.PathValue("sd_hash")
 
 		contentServer.handleSDHash(w, req, sdHash)
@@ -62,49 +65,25 @@ func (contentServer *StreamServer) handleStream(w http.ResponseWriter, req *http
 }
 
 func (contentServer *StreamServer) handleSDHash(w http.ResponseWriter, req *http.Request, sdHash string) {
-	blobData, ok := contentServer.blobManager.Get(sdHash)
+	blobData, ok := contentServer.fetch(sdHash)
 	if !ok {
 		http.Error(w, "Blob not found.", http.StatusNotFound)
 		return
 	}
 
-	var streamDescriptor map[string]any
-	err := json.NewDecoder(bytes.NewReader(blobData)).Decode(&streamDescriptor)
+	descriptor, err := blob.ParseDescriptor(blobData)
 	if err != nil {
 		http.Error(w, "Malformed stream descriptor.", http.StatusInternalServerError)
 		return
 	}
 
-	// TODO: Reimplement "Range" header
-
-	var concat []byte
-
-	key := streamDescriptor["key"].(string)
-
-	blobs := streamDescriptor["blobs"].([]any)
-	for _, blobItem := range blobs {
-		blobMap := blobItem.(map[string]any)
-		length := int(blobMap["length"].(float64))
-		if length == 0 {
-			break
-		}
-		blobNum := int(blobMap["blob_num"].(float64))
-		blobHash := blobMap["blob_hash"].(string)
-
-		subBlobData, subOk := contentServer.blobManager.Get(blobHash)
-		if !subOk {
-			http.Error(w, "Cannot retrieve all blobs.", http.StatusInternalServerError)
-			return
-		}
-		iv := blobMap["iv"].(string)
-		decrypted, err := blob.DecryptBlob(subBlobData, key, iv)
-		if err != nil {
-			http.Error(w, "Error during decryption of blob.", http.StatusInternalServerError)
-			return
-		}
-		fmt.Printf("%d/%d\n", blobNum+1, len(blobs)-1)
-		concat = append(concat, decrypted...)
+	reader, err := newBlobReader(req.Context(), descriptor, contentServer.fetch)
+	if err != nil {
+		http.Error(w, "Cannot retrieve the stream: "+err.Error(), http.StatusBadGateway)
+		return
 	}
 
-	w.Write(concat)
+	// ServeContent answers Range, If-Range and HEAD, so a player can start at once and seek.
+	w.Header().Set("Content-Type", descriptor.MIMEType())
+	http.ServeContent(w, req, "", time.Time{}, reader)
 }
