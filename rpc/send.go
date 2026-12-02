@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
+	"lbry/daemon/auth"
 	"lbry/daemon/wallet"
 )
 
@@ -62,18 +64,25 @@ func broadcast(rpcServer *RPCServer, built *wallet.Built) error {
 	return nil
 }
 
-// builtItem is a transaction that was just made, as wallet_send reports it. It is not in a block yet.
+// builtItem is a transaction that was just made, as the commands that make one report it. It is not in a block yet.
 func builtItem(ledger *wallet.Ledger, built *wallet.Built) map[string]any {
 	var spent, total int64
 	inputs := []any{}
+	abandons, claims, supports := []any{}, []any{}, []any{}
 	for _, txo := range built.Spent {
 		spent += txo.Amount
 		inputs = append(inputs, txoItem(ledger, txo))
+		if kind := kindOf(txo); kind.Type != "payment" {
+			abandons = append(abandons, map[string]any{
+				"address": txo.Address, "balance_delta": wallet.FormatLBC(txo.Amount), "amount": wallet.FormatLBC(txo.Amount),
+				"claim_id": kind.ClaimID, "claim_name": kind.Name, "nout": txo.Index,
+			})
+		}
 	}
 	outputs := []any{}
 	for index, output := range built.Pays {
 		total += output.Amount
-		outputs = append(outputs, map[string]any{
+		item := map[string]any{
 			"txid":          built.TxID,
 			"nout":          index,
 			"amount":        wallet.FormatLBC(output.Amount),
@@ -83,7 +92,24 @@ func builtItem(ledger *wallet.Ledger, built *wallet.Built) map[string]any {
 			"confirmations": 0,
 			"is_spent":      false,
 			"is_my_output":  output.Change,
-		})
+		}
+		if kind := kindOfScript(built.TxID, uint32(index), output.Script); kind.Type != "payment" {
+			item["type"] = kind.Type
+			item["claim_id"], item["name"], item["normalized_name"] = kind.ClaimID, kind.Name, strings.ToLower(kind.Name)
+			info := map[string]any{
+				"address": output.Address, "balance_delta": wallet.FormatLBC(-output.Amount), "amount": wallet.FormatLBC(output.Amount),
+				"claim_id": kind.ClaimID, "claim_name": kind.Name, "nout": index,
+			}
+			if kind.Type == "support" {
+				item["is_tip"] = !output.Change && !isOwnAddress(ledger, output.Address)
+				info["is_tip"] = item["is_tip"]
+				supports = append(supports, info)
+			} else {
+				item["claim_op"] = kind.Op
+				claims = append(claims, info)
+			}
+		}
+		outputs = append(outputs, item)
 	}
 	return map[string]any{
 		"txid":          built.TxID,
@@ -97,12 +123,81 @@ func builtItem(ledger *wallet.Ledger, built *wallet.Built) map[string]any {
 		"total_output":  wallet.FormatLBC(total),
 		"inputs":        inputs,
 		"outputs":       outputs,
-		"claim_info":    []any{},
+		"claim_info":    claims,
 		"update_info":   []any{},
-		"support_info":  []any{},
-		"abandon_info":  []any{},
+		"support_info":  supports,
+		"abandon_info":  abandons,
 		"purchase_info": []any{},
 	}
+}
+
+// isOwnAddress tells whether the address is one of the wallet's.
+func isOwnAddress(ledger *wallet.Ledger, address string) bool {
+	return ledger.OwnsAddress(address)
+}
+
+// spendContext is what a command that spends money needs: the wallet, the accounts that pay and get the change, the
+// history, and whether to only show the transaction.
+type spendContext struct {
+	wallet  *wallet.Wallet
+	options wallet.SendOptions
+	ledger  *wallet.Ledger
+	preview bool
+}
+
+// newSpendContext reads the parameters every spending command takes (wallet_id, funding_account_ids,
+// change_account_id, preview) and loads the history. It answers the error itself and says so with ok false.
+func newSpendContext(rpcServer *RPCServer, w http.ResponseWriter, user *auth.User, paramsMap map[string]any) (*spendContext, bool) {
+	fail := func(code int, message string) (*spendContext, bool) {
+		sendErrorResponse(w, code, message)
+		return nil, false
+	}
+	preview, err := GetBooleanParameter(paramsMap, "preview", false, false)
+	if err != nil {
+		return fail(400, err.Error())
+	}
+	walletID, err := GetStringParameter(paramsMap, "wallet_id", false, wallet.DEFAULT_WALLET)
+	if err != nil {
+		return fail(400, err.Error())
+	}
+	walletObj := rpcServer.walletManager.Read(user, walletID)
+	if walletObj == nil {
+		return fail(400, "Wallet does not exist.")
+	}
+	funding, err := accountsParameter(walletObj, paramsMap, "funding_account_ids")
+	if err != nil {
+		return fail(400, err.Error())
+	}
+	change := walletObj.GetDefaultAccount()
+	if HasParameter(paramsMap, "change_account_id") {
+		id, err := GetStringParameter(paramsMap, "change_account_id", true, "")
+		if err != nil {
+			return fail(400, err.Error())
+		}
+		if change = walletObj.GetAccountByID(id); change == nil {
+			return fail(400, "Account does not exist.")
+		}
+	}
+	if change == nil || len(funding) == 0 {
+		return fail(400, "The wallet has no account to spend from.")
+	}
+	// The history of every account, since the change and the keys of the inputs are looked up in it.
+	ledger, err := wallet.LoadLedger(rpcServer.hub, walletObj.Accounts)
+	if err != nil {
+		return fail(502, "Could not read the wallet's history from the wallet server: "+err.Error())
+	}
+	return &spendContext{walletObj, wallet.SendOptions{Funding: funding, Change: change}, ledger, preview}, true
+}
+
+// finish sends the transaction (unless it is only a preview) and answers with it. It answers the error itself.
+func (c *spendContext) finish(rpcServer *RPCServer, w http.ResponseWriter, built *wallet.Built) (map[string]any, bool) {
+	if !c.preview {
+		if err := broadcast(rpcServer, built); err != nil {
+			sendErrorResponse(w, 502, "The transaction was not accepted: "+err.Error())
+			return nil, false
+		}
+	}
+	return builtItem(c.ledger, built), true
 }
 
 // wallet_send pays an amount to each of the addresses. With preview the transaction is made and shown but not sent.
@@ -127,64 +222,21 @@ func handleJSONRPCMessageWalletSend(rpcServer *RPCServer, w http.ResponseWriter,
 		sendErrorResponse(w, 400, "Parameter 'addresses' must be an address or a list of addresses.")
 		return
 	}
-	preview, err := GetBooleanParameter(paramsMap, "preview", false, false)
-	if err != nil {
-		sendErrorResponse(w, 400, err.Error())
+	spend, ok := newSpendContext(rpcServer, w, user, paramsMap)
+	if !ok {
 		return
 	}
-	walletID, err := GetStringParameter(paramsMap, "wallet_id", false, wallet.DEFAULT_WALLET)
-	if err != nil {
-		sendErrorResponse(w, 400, err.Error())
-		return
-	}
-	walletObj := rpcServer.walletManager.Read(user, walletID)
-	if walletObj == nil {
-		sendErrorResponse(w, 400, "Wallet does not exist.")
-		return
-	}
-	funding, err := accountsParameter(walletObj, paramsMap, "funding_account_ids")
-	if err != nil {
-		sendErrorResponse(w, 400, err.Error())
-		return
-	}
-	change := walletObj.GetDefaultAccount()
-	if HasParameter(paramsMap, "change_account_id") {
-		id, err := GetStringParameter(paramsMap, "change_account_id", true, "")
-		if err != nil {
-			sendErrorResponse(w, 400, err.Error())
-			return
-		}
-		if change = walletObj.GetAccountByID(id); change == nil {
-			sendErrorResponse(w, 400, "Account does not exist.")
-			return
-		}
-	}
-	if change == nil || len(funding) == 0 {
-		sendErrorResponse(w, 400, "The wallet has no account to send from.")
-		return
-	}
-
 	destinations := make([]wallet.Destination, len(addresses))
 	for i, address := range addresses {
 		destinations[i] = wallet.Destination{Address: address, Amount: amount}
 	}
-	// The history of every account, since the change and the keys of the inputs are looked up in it.
-	ledger, err := wallet.LoadLedger(rpcServer.hub, walletObj.Accounts)
-	if err != nil {
-		sendErrorResponse(w, 502, "Could not read the wallet's history from the wallet server: "+err.Error())
-		return
-	}
-	built, err := wallet.BuildPayment(ledger, destinations, wallet.SendOptions{Funding: funding, Change: change})
+	built, err := wallet.BuildPayment(spend.ledger, destinations, spend.options)
 	if err != nil {
 		// Locked, not enough money, an address that is not one: all the person's to fix.
 		sendErrorResponse(w, 400, err.Error())
 		return
 	}
-	if !preview {
-		if err := broadcast(rpcServer, built); err != nil {
-			sendErrorResponse(w, 502, "The transaction was not accepted: "+err.Error())
-			return
-		}
+	if item, ok := spend.finish(rpcServer, w, built); ok {
+		sendResultResponse(w, item)
 	}
-	sendResultResponse(w, builtItem(ledger, built))
 }

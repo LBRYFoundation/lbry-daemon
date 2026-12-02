@@ -84,12 +84,13 @@ type Built struct {
 type Payment struct {
 	Amount  int64
 	Address string
-	Change  bool // it goes back to the wallet
+	Change  bool   // it goes back to the wallet
+	Script  []byte // the whole output script, which says if it is a claim or a support
 }
 
 // AddressOfScript is the address a payment script pays to, or "" for any other script.
 func AddressOfScript(script []byte) string {
-	if hash := (txOutput{script: script}).hash160(); hash != nil && len(script) == 25 {
+	if hash := (txOutput{script: script}).hash160(); hash != nil {
 		return base58CheckEncode(append([]byte{pubkeyAddressPrefix}, hash...))
 	}
 	if len(script) == 23 && script[0] == 0xa9 && script[1] == 0x14 && script[22] == 0x87 {
@@ -98,23 +99,12 @@ func AddressOfScript(script []byte) string {
 	return ""
 }
 
-// BuildPayment makes a signed transaction that pays the destinations. It spends the funding accounts' payment
-// outputs, largest first, leaves claims and supports alone, sends the change to the first unused change address of
-// the change account, and signs with the accounts' private keys, which must be unlocked. Before it returns, it checks
-// what it made: every signature verifies, the amounts add up, and the fee is no more than maxFee.
+// BuildPayment makes a signed transaction that pays the destinations. See BuildTransaction.
 func BuildPayment(ledger *Ledger, destinations []Destination, options SendOptions) (*Built, error) {
 	if len(destinations) == 0 {
 		return nil, errors.New("there is nowhere to send to")
 	}
-	if options.Change == nil {
-		return nil, errors.New("there is no account for the change")
-	}
-	feePerByte := options.FeePerByte
-	if feePerByte <= 0 {
-		feePerByte = DefaultFeePerByte
-	}
 	var outputs []txOutput
-	var needed int64
 	for _, destination := range destinations {
 		if destination.Amount <= 0 {
 			return nil, errors.New("the amount must be more than zero")
@@ -124,11 +114,43 @@ func BuildPayment(ledger *Ledger, destinations []Destination, options SendOption
 			return nil, fmt.Errorf("%q: %w", destination.Address, err)
 		}
 		outputs = append(outputs, txOutput{amount: destination.Amount, script: script})
-		needed += destination.Amount
 	}
+	return BuildTransaction(ledger, Spec{Outputs: outputs}, options)
+}
 
-	spendable := spendableOutputs(ledger, options.Funding)
-	sort.SliceStable(spendable, func(i, j int) bool { return spendable[i].Amount > spendable[j].Amount })
+// Spec is what a transaction has to do: the outputs it makes, and the outputs of the wallet it has to spend.
+type Spec struct {
+	Outputs  []txOutput // everything it pays, in this order, before the change
+	Required []*Txo     // outputs of the wallet it must spend: a claim being abandoned or updated, supports, payments
+}
+
+// BuildTransaction makes a signed transaction for the spec. It spends the required outputs first, and if they do not
+// cover the outputs and the fee, the funding accounts' payment outputs too, largest first (never claims or supports,
+// and not another person's money that is still in the mempool). What is left after the outputs and the fee goes to the
+// first unused change address of the change account, unless it is too small to be worth an output. It signs with the
+// accounts' private keys, which must be unlocked. Before it returns, it checks what it made: every signature verifies,
+// the amounts add up, and the fee is no more than maxFee.
+func BuildTransaction(ledger *Ledger, spec Spec, options SendOptions) (*Built, error) {
+	if options.Change == nil {
+		return nil, errors.New("there is no account for the change")
+	}
+	if len(spec.Outputs) == 0 && len(spec.Required) == 0 {
+		return nil, errors.New("there is nothing to do")
+	}
+	feePerByte := options.FeePerByte
+	if feePerByte <= 0 {
+		feePerByte = DefaultFeePerByte
+	}
+	outputs := append([]txOutput{}, spec.Outputs...)
+	var needed int64
+	for _, output := range outputs {
+		needed += output.amount
+	}
+	for _, txo := range spec.Required {
+		if txo.Spent {
+			return nil, fmt.Errorf("the output %s:%d is already spent", txo.TxID, txo.Index)
+		}
+	}
 
 	changeKey, err := firstUnusedKey(ledger, options.Change, ChangeChain)
 	if err != nil {
@@ -143,23 +165,39 @@ func BuildPayment(ledger *Ledger, destinations []Destination, options SendOption
 		}
 		return size
 	}
-	var chosen []*Txo
-	var total, fee int64
-	var change int64
-	for _, txo := range spendable {
-		chosen = append(chosen, txo)
+	chosen := append([]*Txo{}, spec.Required...)
+	var total int64
+	for _, txo := range chosen {
 		total += txo.Amount
-		fee = int64(baseSize+inputSize*len(chosen)+outputSize(outputs)+outputBase+len(changeScript)) * feePerByte
-		if total >= needed+fee {
-			break
+	}
+	feeFor := func(inputs int) int64 {
+		return int64(baseSize+inputSize*inputs+outputSize(outputs)+outputBase+len(changeScript)) * feePerByte
+	}
+	fee := feeFor(len(chosen))
+	if total < needed+fee {
+		required := map[string]bool{}
+		for _, txo := range spec.Required {
+			required[fmt.Sprintf("%s:%d", txo.TxID, txo.Index)] = true
+		}
+		spendable := spendableOutputs(ledger, options.Funding)
+		sort.SliceStable(spendable, func(i, j int) bool { return spendable[i].Amount > spendable[j].Amount })
+		for _, txo := range spendable {
+			if required[fmt.Sprintf("%s:%d", txo.TxID, txo.Index)] {
+				continue
+			}
+			chosen = append(chosen, txo)
+			total += txo.Amount
+			if fee = feeFor(len(chosen)); total >= needed+fee {
+				break
+			}
 		}
 	}
 	if total < needed+fee {
 		return nil, ErrInsufficientFunds
 	}
-	change = total - needed - fee
+	change := total - needed - fee
 	if change < dust {
-		// Not worth an output: it goes to the miners, and the fee is recalculated without the change output.
+		// Not worth an output: it goes to the miners.
 		fee = total - needed
 		change = 0
 	} else {
@@ -179,7 +217,7 @@ func BuildPayment(ledger *Ledger, destinations []Destination, options SendOption
 	raw := serializeTransaction(inputs, outputs)
 	built := &Built{TxID: transactionID(raw), Hex: hex.EncodeToString(raw), Spent: chosen, Outputs: outputs, Fee: fee, Net: change - total}
 	for i, output := range outputs {
-		built.Pays = append(built.Pays, Payment{output.amount, AddressOfScript(output.script), change > 0 && i == len(outputs)-1})
+		built.Pays = append(built.Pays, Payment{output.amount, AddressOfScript(output.script), change > 0 && i == len(outputs)-1, output.script})
 	}
 	if err := verifyBuilt(built, inputs, chosen); err != nil {
 		return nil, fmt.Errorf("the transaction it built is wrong, so it was not sent: %w", err)
