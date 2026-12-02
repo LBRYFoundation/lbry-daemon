@@ -139,6 +139,7 @@ func isOwnAddress(ledger *wallet.Ledger, address string) bool {
 // spendContext is what a command that spends money needs: the wallet, the accounts that pay and get the change, the
 // history, and whether to only show the transaction.
 type spendContext struct {
+	user    *auth.User
 	wallet  *wallet.Wallet
 	options wallet.SendOptions
 	ledger  *wallet.Ledger
@@ -186,7 +187,7 @@ func newSpendContext(rpcServer *RPCServer, w http.ResponseWriter, user *auth.Use
 	if err != nil {
 		return fail(502, "Could not read the wallet's history from the wallet server: "+err.Error())
 	}
-	return &spendContext{walletObj, wallet.SendOptions{Funding: funding, Change: change}, ledger, preview}, true
+	return &spendContext{user, walletObj, wallet.SendOptions{Funding: funding, Change: change}, ledger, preview}, true
 }
 
 // finish sends the transaction (unless it is only a preview) and answers with it. It answers the error itself.
