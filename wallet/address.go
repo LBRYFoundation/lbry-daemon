@@ -43,7 +43,8 @@ func base58CheckEncode(payload []byte) string {
 	return string(out)
 }
 
-func base58CheckDecode(text string) ([]byte, error) {
+// Base58Decode reads base58 text (without a checksum) into bytes.
+func Base58Decode(text string) ([]byte, error) {
 	number := new(big.Int)
 	base := big.NewInt(58)
 	for _, char := range []byte(text) {
@@ -60,6 +61,14 @@ func base58CheckDecode(text string) ([]byte, error) {
 			break
 		}
 		data = append([]byte{0}, data...)
+	}
+	return data, nil
+}
+
+func base58CheckDecode(text string) ([]byte, error) {
+	data, err := Base58Decode(text)
+	if err != nil {
+		return nil, err
 	}
 	if len(data) < 5 {
 		return nil, errors.New("base58 value too short")
@@ -96,4 +105,9 @@ func AddressFromExtendedPublicKey(extended string) (string, error) {
 		return "", errors.New("not a compressed public key")
 	}
 	return AddressFromPublicKey(key), nil
+}
+
+// AddressFromHash160 is the address of a public key hash.
+func AddressFromHash160(hash []byte) string {
+	return base58CheckEncode(append([]byte{pubkeyAddressPrefix}, hash...))
 }
