@@ -1297,16 +1297,6 @@ func handleJSONRPCMessagePurchaseCreate(rpcServer *RPCServer, w http.ResponseWri
 	handleUnauthorized(w)
 }
 
-func handleJSONRPCMessagePurchaseList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageResolve(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	// Relaxed
 	paramsMap, paramsMapOk := params.(map[string]any)
@@ -1732,16 +1722,6 @@ func handleJSONRPCMessageSupportCreate(rpcServer *RPCServer, w http.ResponseWrit
 	handleUnauthorized(w)
 }
 
-func handleJSONRPCMessageSupportList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageSupportSum(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	user, authenticated := rpcServer.authManager.ValidateUser(req)
 	if authenticated {
@@ -1784,16 +1764,6 @@ func handleJSONRPCMessageTracemallocTop(rpcServer *RPCServer, w http.ResponseWri
 	sendErrorResponse(w, 404, "Tracemalloc has been deprecated.")
 }
 
-func handleJSONRPCMessageTransactionList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageTransactionShow(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	// Relaxed
 	paramsMap, paramsMapOk := params.(map[string]any)
@@ -1822,16 +1792,6 @@ func handleJSONRPCMessageTransactionShow(rpcServer *RPCServer, w http.ResponseWr
 	}
 
 	sendErrorResponse(w, int(errorObj["code"].(float64)), errorObj["message"].(string))
-}
-
-func handleJSONRPCMessageTxoList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
 }
 
 func handleJSONRPCMessageTxoPlot(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
