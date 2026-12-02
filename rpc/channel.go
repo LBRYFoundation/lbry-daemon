@@ -146,6 +146,16 @@ func claimIDOf(output wallet.ClaimOutput) (string, string, bool) {
 }
 
 func handleJSONRPCMessageChannelList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
+	listOwnedClaims(rpcServer, w, req, params, []string{"channel"})
+}
+
+// claimTypes are the value types of claims the SDK lists.
+var claimTypes = []string{"stream", "channel", "repost", "collection"}
+
+// listOwnedClaims answers channel_list, stream_list and claim_list: the unspent claims of the wallet's accounts,
+// with the details the wallet server has for them. fixed is the type the command is for; claim_list passes nil and
+// takes claim_type from the request.
+func listOwnedClaims(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any, fixed []string) {
 	user, authenticated := rpcServer.authManager.ValidateUser(req)
 	if !authenticated {
 		handleUnauthorized(w)
@@ -155,6 +165,27 @@ func handleJSONRPCMessageChannelList(rpcServer *RPCServer, w http.ResponseWriter
 	if !paramsMapOk {
 		paramsMap = map[string]any{}
 	}
+	types := fixed
+	if types == nil {
+		requested, ok := stringList(paramsMap["claim_type"])
+		if !ok {
+			sendErrorResponse(w, 400, "Parameter 'claim_type' must be a string or a list of strings.")
+			return
+		}
+		for _, claimType := range requested {
+			if !slices.Contains(claimTypes, claimType) {
+				sendErrorResponse(w, 400, "Parameter 'claim_type' must be one of stream, channel, repost or collection.")
+				return
+			}
+		}
+		types = requested
+	}
+	// The wallet server can narrow the search to one type; for several (or none) the type is checked below.
+	hubType := ""
+	if len(types) == 1 {
+		hubType = types[0]
+	}
+
 	walletID, err := GetStringParameter(paramsMap, "wallet_id", false, wallet.DEFAULT_WALLET)
 	if err != nil {
 		sendErrorResponse(w, 400, err.Error())
@@ -171,7 +202,7 @@ func handleJSONRPCMessageChannelList(rpcServer *RPCServer, w http.ResponseWriter
 		return
 	}
 	if isSpent {
-		sendErrorResponse(w, 501, "Parameter 'is_spent' is not supported yet: the daemon only knows the unspent channels.")
+		sendErrorResponse(w, 501, "Parameter 'is_spent' is not supported yet: the daemon only knows the unspent claims.")
 		return
 	}
 	noTotals, err := GetBooleanParameter(paramsMap, "no_totals", false, false)
@@ -238,7 +269,7 @@ func handleJSONRPCMessageChannelList(rpcServer *RPCServer, w http.ResponseWriter
 	items := []map[string]any{}
 	for start := 0; start < len(ids); start += hubClaimSearchLimit {
 		chunk := ids[start:min(start+hubClaimSearchLimit, len(ids))]
-		found, _, _, err := hubClaimSearch(channelSearchParams(chunk))
+		found, _, _, err := hubClaimSearch(claimIDSearchParams(chunk, hubType))
 		if err != nil {
 			sendErrorResponse(w, 502, err.Error())
 			return
@@ -247,6 +278,9 @@ func handleJSONRPCMessageChannelList(rpcServer *RPCServer, w http.ResponseWriter
 			claimID, _ := item["claim_id"].(string)
 			owned, has := byID[claimID]
 			if !has {
+				continue
+			}
+			if valueType, _ := item["value_type"].(string); len(types) > 0 && !slices.Contains(types, valueType) {
 				continue
 			}
 			item["name"] = owned.name
@@ -281,5 +315,14 @@ func handleJSONRPCMessageChannelList(rpcServer *RPCServer, w http.ResponseWriter
 // channelSearchParams asks the hub for the channels with these claim ids. The hub reads a list of ids from
 // "claim_ids"; under "claim_id", which is for one id, a list makes it answer "internal server error".
 func channelSearchParams(claimIDs []string) map[string]any {
-	return map[string]any{"claim_ids": claimIDs, "claim_type": "channel", "page_size": len(claimIDs)}
+	return claimIDSearchParams(claimIDs, "channel")
+}
+
+// claimIDSearchParams asks the hub for the claims with these ids, of one type or, when claimType is empty, of any.
+func claimIDSearchParams(claimIDs []string, claimType string) map[string]any {
+	params := map[string]any{"claim_ids": claimIDs, "page_size": len(claimIDs)}
+	if claimType != "" {
+		params["claim_type"] = claimType
+	}
+	return params
 }
