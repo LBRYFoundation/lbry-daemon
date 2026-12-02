@@ -1,12 +1,9 @@
 package wallet
 
 import (
-	"crypto/hmac"
 	"crypto/sha256"
-	"crypto/sha512"
 	"crypto/x509/pkix"
 	"encoding/asn1"
-	"encoding/binary"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -21,8 +18,6 @@ const channelChain = 2
 
 // How many deterministic channel keys are tried before giving up on finding one.
 const maximumChannelKeys = 1000
-
-var extendedPrivateKeyPrefix = []byte{0x04, 0x88, 0xad, 0xe4}
 
 // ChannelPublicKey is the compressed public key of a channel. A channel claim holds it either as the 33 bytes
 // or as a DER encoded SubjectPublicKeyInfo.
@@ -80,56 +75,24 @@ func (account *Account) ChannelPrivateKey(publicKey []byte) (*secp256k1.PrivateK
 
 // deriveChannelKey walks the channel keys of the account (m/2/n) until one has the address.
 func (account *Account) deriveChannelKey(address string) (*secp256k1.PrivateKey, error) {
-	root, err := parseExtendedPrivateKey(account.PrivateKey)
+	root, err := ParseExtendedPrivateKey(account.PrivateKey)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("the account's private key is not understood")
 	}
-	channels, err := root.child(channelChain)
+	channels, err := root.Child(channelChain)
 	if err != nil {
 		return nil, err
 	}
 	for n := uint32(0); n < maximumChannelKeys; n++ {
-		child, err := channels.child(n)
+		child, err := channels.Child(n)
 		if err != nil {
 			continue // astronomically rare: that index is invalid, BIP32 skips it
 		}
-		if AddressFromPublicKey(child.key.PubKey().SerializeCompressed()) == address {
-			return child.key, nil
+		if AddressFromPublicKey(child.PublicKey()) == address {
+			return &child.key, nil
 		}
 	}
 	return nil, nil
-}
-
-type extendedPrivateKey struct {
-	key       *secp256k1.PrivateKey
-	chainCode []byte
-}
-
-// parseExtendedPrivateKey reads an `xprv...` string with the LBRY version bytes.
-func parseExtendedPrivateKey(extended string) (extendedPrivateKey, error) {
-	payload, err := base58CheckDecode(extended)
-	if err != nil || len(payload) != 78 || string(payload[:4]) != string(extendedPrivateKeyPrefix) || payload[45] != 0 {
-		return extendedPrivateKey{}, errors.New("the account's private key is not understood")
-	}
-	return extendedPrivateKey{key: secp256k1.PrivKeyFromBytes(payload[46:]), chainCode: payload[13:45]}, nil
-}
-
-// child is BIP32 private derivation of a non-hardened child.
-func (parent extendedPrivateKey) child(n uint32) (extendedPrivateKey, error) {
-	mac := hmac.New(sha512.New, parent.chainCode)
-	mac.Write(parent.key.PubKey().SerializeCompressed())
-	mac.Write(binary.BigEndian.AppendUint32(nil, n))
-	sum := mac.Sum(nil)
-
-	var tweak, derived secp256k1.ModNScalar
-	if overflow := tweak.SetByteSlice(sum[:32]); overflow || tweak.IsZero() {
-		return extendedPrivateKey{}, errors.New("invalid child key")
-	}
-	derived.Set(&parent.key.Key).Add(&tweak)
-	if derived.IsZero() {
-		return extendedPrivateKey{}, errors.New("invalid child key")
-	}
-	return extendedPrivateKey{key: secp256k1.NewPrivateKey(&derived), chainCode: sum[32:]}, nil
 }
 
 // privateKeyFromPEM reads a secp256k1 key from a PEM block, a SEC1 "EC PRIVATE KEY" or a PKCS8 "PRIVATE KEY",
