@@ -992,10 +992,10 @@ func handleJSONRPCMessageCollectionCreate(rpcServer *RPCServer, w http.ResponseW
 }
 
 func handleJSONRPCMessageCollectionList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
+	_, authenticated := rpcServer.authManager.ValidateUser(req)
 	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
+		// The daemon has no wallet-backed collections yet, so the list is empty.
+		sendEmptyPage(w, params)
 		return
 	}
 	handleUnauthorized(w)
@@ -1063,11 +1063,10 @@ func handleJSONRPCMessageFileDelete(rpcServer *RPCServer, w http.ResponseWriter,
 }
 
 func handleJSONRPCMessageFileList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateAdminUser(req)
+	_, authenticated := rpcServer.authManager.ValidateAdminUser(req)
 	if authenticated {
-		_ = user
-
-		sendErrorResponse(w, 401, "Not exposed for now.")
+		// The daemon does not track downloaded or kept files yet, so the list is empty.
+		sendEmptyPage(w, params)
 		return
 	}
 	handleUnauthorized(w)
@@ -2326,4 +2325,24 @@ func accountDetails(account *wallet.Account, showSeed bool) map[string]any {
 	}
 	details["certificates"] = len(account.Certificates)
 	return details
+}
+
+// sendEmptyPage answers a list command that has nothing to list yet, in the shape the SDK uses, with the page and
+// page_size the caller asked for.
+func sendEmptyPage(w http.ResponseWriter, params any) {
+	paramsMap, ok := params.(map[string]any)
+	if !ok {
+		paramsMap = map[string]any{}
+	}
+	page, err := GetIntegerParameter(paramsMap, "page", false, 1)
+	if err != nil {
+		sendErrorResponse(w, 400, err.Error())
+		return
+	}
+	pageSize, err := GetIntegerParameter(paramsMap, "page_size", false, DefaultPageSize)
+	if err != nil {
+		sendErrorResponse(w, 400, err.Error())
+		return
+	}
+	sendResultResponse(w, Paginate([]any{}, uint(max(page, 0)), uint(max(pageSize, 0))).ToMap())
 }
