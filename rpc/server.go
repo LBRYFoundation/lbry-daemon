@@ -2100,16 +2100,6 @@ func handleJSONRPCMessageWalletRemove(rpcServer *RPCServer, w http.ResponseWrite
 	handleUnauthorized(w)
 }
 
-func handleJSONRPCMessageWalletSend(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Wallet commands are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageWalletStatus(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	user, authenticated := rpcServer.authManager.ValidateUser(req) // TODO Was guest, maybe fix
 	if authenticated {
