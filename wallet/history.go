@@ -362,3 +362,17 @@ func (tx *Tx) TotalOutput() int64 {
 	}
 	return total
 }
+
+// OwnsAddress tells whether the address is one the ledger knows of the wallet.
+func (ledger *Ledger) OwnsAddress(address string) bool {
+	script, err := ScriptForAddress(address)
+	if err != nil {
+		return false
+	}
+	hash := txOutput{script: script}.hash160()
+	if hash == nil {
+		return false
+	}
+	_, mine := ledger.Paths[string(hash)]
+	return mine
+}
