@@ -147,6 +147,16 @@ func claimIDOf(output wallet.ClaimOutput) (string, string, bool) {
 }
 
 func handleJSONRPCMessageChannelList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
+	listOwnedClaims(rpcServer, w, req, params, []string{"channel"})
+}
+
+// claimTypes are the value types of claims the SDK lists.
+var claimTypes = []string{"stream", "channel", "repost", "collection"}
+
+// listOwnedClaims answers channel_list, stream_list and claim_list: the unspent claims of the wallet's accounts,
+// with the details the wallet server has for them. fixed is the type the command is for; claim_list passes nil and
+// takes claim_type from the request.
+func listOwnedClaims(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any, fixed []string) {
 	user, authenticated := rpcServer.authManager.ValidateUser(req)
 	if !authenticated {
 		handleUnauthorized(w)
@@ -155,6 +165,21 @@ func handleJSONRPCMessageChannelList(rpcServer *RPCServer, w http.ResponseWriter
 	paramsMap, paramsMapOk := params.(map[string]any)
 	if !paramsMapOk {
 		paramsMap = map[string]any{}
+	}
+	types := fixed
+	if types == nil {
+		requested, ok := stringList(paramsMap["claim_type"])
+		if !ok {
+			sendErrorResponse(w, 400, "Parameter 'claim_type' must be a string or a list of strings.")
+			return
+		}
+		for _, claimType := range requested {
+			if !slices.Contains(claimTypes, claimType) {
+				sendErrorResponse(w, 400, "Parameter 'claim_type' must be one of stream, channel, repost or collection.")
+				return
+			}
+		}
+		types = requested
 	}
 	walletID, err := GetStringParameter(paramsMap, "wallet_id", false, wallet.DEFAULT_WALLET)
 	if err != nil {
@@ -172,7 +197,7 @@ func handleJSONRPCMessageChannelList(rpcServer *RPCServer, w http.ResponseWriter
 		return
 	}
 	if isSpent {
-		sendErrorResponse(w, 501, "Parameter 'is_spent' is not supported yet: the daemon only knows the unspent channels.")
+		sendErrorResponse(w, 501, "Parameter 'is_spent' is not supported yet: the daemon only knows the unspent claims.")
 		return
 	}
 	noTotals, err := GetBooleanParameter(paramsMap, "no_totals", false, false)
@@ -212,14 +237,14 @@ func handleJSONRPCMessageChannelList(rpcServer *RPCServer, w http.ResponseWriter
 		accounts = []*wallet.Account{account}
 	}
 
-	channels, err := ownedChannels(rpcServer.hub, accounts, names, claimIDs)
+	claims, err := ownedClaims(rpcServer.hub, accounts, names, claimIDs, types)
 	if err != nil {
 		sendErrorResponse(w, 502, err.Error())
 		return
 	}
-	items := make([]map[string]any, 0, len(channels))
-	for _, channel := range channels {
-		items = append(items, channel.item)
+	items := make([]map[string]any, 0, len(claims))
+	for _, claim := range claims {
+		items = append(items, claim.item)
 	}
 	// Newest first, as lbry-sdk lists outputs.
 	sort.SliceStable(items, func(i, j int) bool {
@@ -236,15 +261,29 @@ func handleJSONRPCMessageChannelList(rpcServer *RPCServer, w http.ResponseWriter
 	sendResultResponse(w, result)
 }
 
-// ownedChannel is a channel the wallet holds, as lbry-sdk's claim object, and the account that holds it.
-type ownedChannel struct {
+// ownedClaim is a claim the wallet holds, as lbry-sdk's claim object, and the account that holds it.
+type ownedClaim struct {
 	item    map[string]any
 	account *wallet.Account
 }
 
+// ownedChannel is an ownedClaim that is a channel.
+type ownedChannel = ownedClaim
+
 // ownedChannels finds the unspent channels of the accounts, optionally only those with the names or claim ids.
-// The wallet server knows which claims are channels, and has the details of the confirmed ones.
 func ownedChannels(hub wallet.Hub, accounts []*wallet.Account, names []string, claimIDs []string) ([]ownedChannel, error) {
+	return ownedClaims(hub, accounts, names, claimIDs, []string{"channel"})
+}
+
+// ownedClaims finds the unspent claims of the accounts, optionally only those with the names or claim ids, and
+// only those of the types when any are given. The wallet server knows the type of a claim, and has the details
+// of the confirmed ones.
+func ownedClaims(hub wallet.Hub, accounts []*wallet.Account, names []string, claimIDs []string, types []string) ([]ownedClaim, error) {
+	// The wallet server can narrow the search to one type; for several (or none) the type is checked below.
+	hubType := ""
+	if len(types) == 1 {
+		hubType = types[0]
+	}
 	outputs, err := wallet.ClaimOutputs(hub, accounts, 0)
 	if err != nil {
 		return nil, errors.New("Could not list the claims with the wallet server: " + err.Error())
@@ -267,10 +306,10 @@ func ownedChannels(hub wallet.Hub, accounts []*wallet.Account, names []string, c
 		byID[claimID] = mine{output, claimID, name}
 	}
 
-	var channels []ownedChannel
+	var claims []ownedClaim
 	for start := 0; start < len(ids); start += hubClaimSearchLimit {
 		chunk := ids[start:min(start+hubClaimSearchLimit, len(ids))]
-		found, _, _, err := hubClaimSearch(channelSearchParams(chunk))
+		found, _, _, err := hubClaimSearch(claimIDSearchParams(chunk, hubType))
 		if err != nil {
 			return nil, err
 		}
@@ -278,6 +317,10 @@ func ownedChannels(hub wallet.Hub, accounts []*wallet.Account, names []string, c
 			claimID, _ := item["claim_id"].(string)
 			owned, has := byID[claimID]
 			if !has {
+				continue
+			}
+			valueType, _ := item["value_type"].(string)
+			if len(types) > 0 && !slices.Contains(types, valueType) {
 				continue
 			}
 			var holder *wallet.Account
@@ -295,16 +338,16 @@ func ownedChannels(hub wallet.Hub, accounts []*wallet.Account, names []string, c
 			item["address"] = owned.output.Address
 			item["is_spent"] = false
 			item["is_my_output"] = true
-			// The key is found by the channel's public key, not by the address that holds the claim.
-			if key, _ := holder.ChannelPrivateKey(channelPublicKeyOf(item)); key != nil {
-				item["has_signing_key"] = true
-			} else {
-				item["has_signing_key"] = false
+			// Only a channel has a signing key. It is found by the channel's public key, not by the address that
+			// holds the claim.
+			if valueType == "channel" {
+				key, _ := holder.ChannelPrivateKey(channelPublicKeyOf(item))
+				item["has_signing_key"] = key != nil
 			}
-			channels = append(channels, ownedChannel{item, holder})
+			claims = append(claims, ownedClaim{item, holder})
 		}
 	}
-	return channels, nil
+	return claims, nil
 }
 
 // channelPublicKeyOf is the public key a channel claim holds, from its `value`.
@@ -318,5 +361,14 @@ func channelPublicKeyOf(item map[string]any) []byte {
 // channelSearchParams asks the hub for the channels with these claim ids. The hub reads a list of ids from
 // "claim_ids"; under "claim_id", which is for one id, a list makes it answer "internal server error".
 func channelSearchParams(claimIDs []string) map[string]any {
-	return map[string]any{"claim_ids": claimIDs, "claim_type": "channel", "page_size": len(claimIDs)}
+	return claimIDSearchParams(claimIDs, "channel")
+}
+
+// claimIDSearchParams asks the hub for the claims with these ids, of one type or, when claimType is empty, of any.
+func claimIDSearchParams(claimIDs []string, claimType string) map[string]any {
+	params := map[string]any{"claim_ids": claimIDs, "page_size": len(claimIDs)}
+	if claimType != "" {
+		params["claim_type"] = claimType
+	}
+	return params
 }

@@ -842,13 +842,7 @@ func handleJSONRPCMessageChannelUpdate(rpcServer *RPCServer, w http.ResponseWrit
 }
 
 func handleJSONRPCMessageClaimList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
+	listOwnedClaims(rpcServer, w, req, params, nil)
 }
 
 // Hub connection timeouts. Variables so that tests can shorten them.
@@ -1875,13 +1869,7 @@ func handleJSONRPCMessageStreamCreate(rpcServer *RPCServer, w http.ResponseWrite
 }
 
 func handleJSONRPCMessageStreamList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
+	listOwnedClaims(rpcServer, w, req, params, []string{"stream"})
 }
 
 func handleJSONRPCMessageStreamRepost(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
