@@ -120,7 +120,12 @@ func payScript(key *wallet.ExtendedPublicKey) []byte {
 	return append(append([]byte{0x76, 0xa9, 0x14}, key.Hash160()...), 0x88, 0xac)
 }
 
-func push(data []byte) []byte { return append([]byte{byte(len(data))}, data...) }
+func push(data []byte) []byte {
+	if len(data) > 75 {
+		return append([]byte{0x4c, byte(len(data))}, data...)
+	}
+	return append([]byte{byte(len(data))}, data...)
+}
 
 func claimScriptFor(key *wallet.ExtendedPublicKey, name string, data []byte) []byte {
 	script := append([]byte{opClaimName}, push([]byte(name))...)

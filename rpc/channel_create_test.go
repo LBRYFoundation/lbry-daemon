@@ -121,3 +121,106 @@ func TestChannelCreate(t *testing.T) {
 		}
 	})
 }
+
+// A wallet with 10 LBC and a channel of 2 whose value is a real channel claim.
+func walletWithChannel(t *testing.T, dir string) (*historyHub, *RPCServer, string) {
+	t.Helper()
+	hub := fundedHub(t)
+	key, err := wallet.NewChannelKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := wallet.ChannelClaimValue(key.PublicKey(), wallet.ChannelDetails{Title: "Old", Description: "About", Tags: []string{"a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := keyOf(t, sendXpub, 0, 1)
+	funding := "cc" + strings.Repeat("00", 31) // not the transaction that pays the wallet
+	hub.add(60, [][2]any{{funding, 0}}, []txOut{{2_00000000, claimScriptFor(owner, "@me", value)}}, owner)
+	server := sendServerIn(t, dir, hub, false)
+	channels := resultOf(t, historyCall(t, server, "txo_list", map[string]any{"type": "channel"}))["items"].([]any)
+	if len(channels) != 1 {
+		t.Fatalf("channels %v", channels)
+	}
+	return hub, server, channels[0].(map[string]any)["claim_id"].(string)
+}
+
+func TestChannelUpdate(t *testing.T) {
+	t.Run("changes the named details, keeps the amount and spends the claim", func(t *testing.T) {
+		hub, server, id := walletWithChannel(t, t.TempDir())
+		result := resultOf(t, historyCall(t, server, "channel_update", map[string]any{"claim_id": id, "title": "New", "tags": []any{"b"}}))
+		if len(hub.broadcasts) != 1 || hub.broadcasts[0] != result["hex"] {
+			t.Fatalf("broadcast %v", hub.broadcasts)
+		}
+		output := result["outputs"].([]any)[0].(map[string]any)
+		if output["type"] != "claim" || output["claim_id"] != id || output["name"] != "@me" || output["amount"] != "2.0" || output["value_type"] != "channel" {
+			t.Fatalf("output %v", output)
+		}
+		if inputs := result["inputs"].([]any); len(inputs) != 2 || inputs[0].(map[string]any)["type"] != "claim" {
+			t.Errorf("inputs %v", inputs)
+		}
+		if updates := result["claim_info"].([]any); len(updates) != 1 || updates[0].(map[string]any)["claim_name"] != "@me" {
+			t.Errorf("claim_info %v", updates)
+		}
+		raw, _ := hex.DecodeString(result["hex"].(string))
+		for _, want := range []string{"New", "About"} {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%q is not in the transaction", want)
+			}
+		}
+		if strings.Contains(string(raw), "Old") {
+			t.Error("the old title is still there")
+		}
+	})
+
+	t.Run("a new bid changes the amount", func(t *testing.T) {
+		hub, server, id := walletWithChannel(t, t.TempDir())
+		result := resultOf(t, historyCall(t, server, "channel_update", map[string]any{"claim_id": id, "bid": "3"}))
+		if output := result["outputs"].([]any)[0].(map[string]any); output["amount"] != "3.0" || len(hub.broadcasts) != 1 {
+			t.Errorf("output %v", output)
+		}
+	})
+
+	t.Run("a new signing key is kept in the wallet, and left out when the transaction is refused", func(t *testing.T) {
+		dir := t.TempDir()
+		hub, server, id := walletWithChannel(t, dir)
+		hub.reject = "no"
+		if errorOf(historyCall(t, server, "channel_update", map[string]any{"claim_id": id, "new_signing_key": true})) == "" {
+			t.Fatal("expected an error")
+		}
+		if file, _ := os.ReadFile(filepath.Join(dir, wallet.DEFAULT_WALLET)); strings.Contains(string(file), "BEGIN PRIVATE KEY") {
+			t.Errorf("a key was left:\n%s", file)
+		}
+		hub.reject = ""
+		resultOf(t, historyCall(t, server, "channel_update", map[string]any{"claim_id": id, "new_signing_key": true}))
+		if file, _ := os.ReadFile(filepath.Join(dir, wallet.DEFAULT_WALLET)); !strings.Contains(string(file), "BEGIN PRIVATE KEY") {
+			t.Errorf("no key was kept:\n%s", file)
+		}
+	})
+
+	t.Run("a preview sends nothing", func(t *testing.T) {
+		hub, server, id := walletWithChannel(t, t.TempDir())
+		resultOf(t, historyCall(t, server, "channel_update", map[string]any{"claim_id": id, "title": "x", "preview": true}))
+		if len(hub.broadcasts) != 0 {
+			t.Errorf("sent %v", hub.broadcasts)
+		}
+	})
+
+	t.Run("refuses a claim that is not this wallet's channel, and what it cannot do", func(t *testing.T) {
+		hub, server, id := walletWithChannel(t, t.TempDir())
+		for name, params := range map[string]map[string]any{
+			"no claim id":   {"title": "x"},
+			"another claim": {"claim_id": strings.Repeat("11", 20), "title": "x"},
+			"languages":     {"claim_id": id, "languages": []any{"en"}},
+			"bad bid":       {"claim_id": id, "bid": "0"},
+			"bad tags":      {"claim_id": id, "tags": 3},
+		} {
+			if errorOf(historyCall(t, server, "channel_update", params)) == "" {
+				t.Errorf("%s was accepted", name)
+			}
+		}
+		if len(hub.broadcasts) != 0 {
+			t.Errorf("sent %v", hub.broadcasts)
+		}
+	})
+}
