@@ -130,8 +130,8 @@ func TestBuildPaymentLeavesClaimsSupportsAndOthersMempoolAlone(t *testing.T) {
 	k := func(i uint32) *ExtendedPublicKey { return keyAt(t, account.PublicKey, ReceivingChain, i) }
 	claim := append([]byte{opClaimName, 1, 'n', 1, 'd', 0x6d, 0x75}, paymentScript(k(0).Hash160())...)
 	support := append(append([]byte{opSupportClaim, 1, 'n', 20}, make([]byte, 20)...), append([]byte{0x6d, 0x75}, paymentScript(k(1).Hash160())...)...)
-	hub.add(50, []outPoint{{"ee" + fmtID(1), 0}}, []txOutput{{50_00000000, claim}}, k(0))
-	hub.add(51, []outPoint{{"ee" + fmtID(2), 0}}, []txOutput{{50_00000000, support}}, k(1))
+	hub.add(50, []outPoint{{"ee" + fmtID(1), 0}}, []txOutput{{amount: 50_00000000, script: claim}}, k(0))
+	hub.add(51, []outPoint{{"ee" + fmtID(2), 0}}, []txOutput{{amount: 50_00000000, script: support}}, k(1))
 	hub.add(0, []outPoint{{"ee" + fmtID(3), 0}}, []txOutput{pay(k(2), 50_00000000)}, k(2)) // someone's money, in the mempool
 	hub.add(52, []outPoint{{"ee" + fmtID(4), 0}}, []txOutput{pay(k(3), 1_00000000)}, k(3))
 	ledger, err := LoadLedger(hub, []*Account{account})
