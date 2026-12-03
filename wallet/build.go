@@ -103,10 +103,15 @@ func ScriptForAddress(address string) ([]byte, error) {
 	return nil, errors.New("not a LBRY address")
 }
 
-// pushBytes is the script push of data of any length up to 255 bytes, which is as long as a claim name.
+// pushBytes is the script push of data: a claim's name is up to 255 bytes and its value up to many more (a
+// stream's is some 300 bytes, a channel's with a long description more), so the push is one byte, OP_PUSHDATA1 or
+// OP_PUSHDATA2 as the length needs.
 func pushBytes(data []byte) []byte {
-	if len(data) < 0x4c {
+	switch {
+	case len(data) < 0x4c:
 		return append([]byte{byte(len(data))}, data...)
+	case len(data) <= 0xff:
+		return append([]byte{0x4c, byte(len(data))}, data...)
 	}
-	return append([]byte{0x4c, byte(len(data))}, data...)
+	return append([]byte{0x4d, byte(len(data)), byte(len(data) >> 8)}, data...)
 }
