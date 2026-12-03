@@ -675,26 +675,6 @@ func handleJSONRPCMessageBlobReflectAll(rpcServer *RPCServer, w http.ResponseWri
 	handleUnauthorized(w)
 }
 
-func handleJSONRPCMessageChannelAbandon(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageChannelCreate(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageChannelExport(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	user, authenticated := rpcServer.authManager.ValidateUser(req)
 	if authenticated {
@@ -706,16 +686,6 @@ func handleJSONRPCMessageChannelExport(rpcServer *RPCServer, w http.ResponseWrit
 }
 
 func handleJSONRPCMessageChannelImport(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageChannelList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	user, authenticated := rpcServer.authManager.ValidateUser(req)
 	if authenticated {
 		_ = user
@@ -739,29 +709,13 @@ func handleJSONRPCMessageChannelSign(rpcServer *RPCServer, w http.ResponseWriter
 	handleUnauthorized(w)
 }
 
-func handleJSONRPCMessageChannelUpdate(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageClaimList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
+	listOwnedClaims(rpcServer, w, req, params, nil)
 }
 
 // Hub connection timeouts. Variables so that tests can shorten them.
 var (
-	HubDialTimeout  = 5 * time.Second
+	HubDialTimeout  = 3 * time.Second
 	HubReplyTimeout = 15 * time.Second
 )
 
@@ -779,18 +733,21 @@ func SendJSON(host string, port int, req any) (map[string]any, error) {
 	return SendJSONToAddresses(addresses, req)
 }
 
-// SendJSONToAddresses tries each address ("host:port") in order and returns the first reply.
+// SendJSONToAddresses tries each address ("host:port") and returns the first reply. An address that failed
+// recently is tried last (see hubHealth), so a dead one costs one timeout, not one per call.
 func SendJSONToAddresses(addresses []string, req any) (map[string]any, error) {
 	data, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
 	}
 	errs := []error{}
-	for _, address := range addresses {
+	for _, address := range hubAddressHealth.order(addresses) {
 		resp, err := sendJSONToAddress(address, data)
 		if err == nil {
+			hubAddressHealth.succeeded(address)
 			return resp, nil
 		}
+		hubAddressHealth.fail(address)
 		errs = append(errs, fmt.Errorf("%s: %w", address, err))
 	}
 	if len(errs) == 0 {
@@ -822,6 +779,19 @@ func sendJSONToAddress(address string, data []byte) (map[string]any, error) {
 	return resp, nil
 }
 
+// addProtoValue stores a field's value, turning repeated fields (the same number again) into a list.
+func addProtoValue(m map[int]any, key int, val any) {
+	if existing, ok := m[key]; ok {
+		if slice, ok := existing.([]any); ok {
+			m[key] = append(slice, val)
+		} else {
+			m[key] = []any{existing, val}
+		}
+	} else {
+		m[key] = val
+	}
+}
+
 func DecodeRawProto(b []byte) (map[int]any, error) {
 	m := make(map[int]any)
 
@@ -844,6 +814,11 @@ func DecodeRawProto(b []byte) (map[int]any, error) {
 			val, consumed = protowire.ConsumeFixed64(b)
 		case protowire.BytesType:
 			val, consumed = protowire.ConsumeBytes(b)
+			if consumed >= 0 {
+				// The bytes are kept as they are, under the negative field number, because the nested
+				// reading below is a guess: a text field can parse as a message.
+				addProtoValue(m, -int(num), val)
+			}
 			// Recursive decode for nested messages
 			if sub, err := DecodeRawProto(val.([]byte)); err == nil && len(sub) > 0 {
 				val = sub
@@ -856,17 +831,7 @@ func DecodeRawProto(b []byte) (map[int]any, error) {
 		}
 		b = b[consumed:]
 
-		// Handle repeating fields (multiple same field number)
-		key := int(num) // <-- this fixes the compile error
-		if existing, ok := m[key]; ok {
-			if slice, ok := existing.([]any); ok {
-				m[key] = append(slice, val)
-			} else {
-				m[key] = []any{existing, val}
-			}
-		} else {
-			m[key] = val
-		}
+		addProtoValue(m, int(num), val)
 	}
 	return m, nil
 }
@@ -887,74 +852,11 @@ func claimSearchPaging(params any) (int64, int64) {
 
 func handleJSONRPCMessageClaimSearch(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	// Relaxed
-	searchResp, err := SendJSON(TMP_HUB_HOSTNAME, 50001, map[string]any{
-		"jsonrpc": "2.0",
-		"id":      rand.Int() + 1,
-		"method":  "blockchain.claimtrie.search",
-		"params":  params,
-	})
+	items, totalItems, okTotal, err := hubClaimSearch(params)
 	if err != nil {
-		sendErrorResponse(w, 502, "The hub did not answer: "+err.Error())
+		sendErrorResponse(w, 502, err.Error())
 		return
 	}
-	encoded, encodedOk := searchResp["result"].(string)
-	if !encodedOk {
-		sendErrorResponse(w, 502, "The hub sent an unexpected reply to the search.")
-		return
-	}
-
-	decodedBase64, _ := base64.StdEncoding.DecodeString(encoded)
-	decodedProtobuf, _ := DecodeRawProto(decodedBase64)
-
-	claims, ok := decodedProtobuf[1].([]any)
-
-	txIDs := []string{}
-
-	if ok {
-		for _, claim := range claims {
-			claimMap := claim.(map[int]any)
-			txidValue, txidOk := claimMap[1]
-			if txidOk {
-				txidBytes := txidValue.([]byte)
-				slices.Reverse(txidBytes)
-				txID := hex.EncodeToString(txidBytes)
-				txIDs = append(txIDs, txID)
-			}
-		}
-	}
-
-	transactionData := map[string]any{}
-	if len(txIDs) > 0 {
-		transactionResp, err := SendJSON(TMP_HUB_HOSTNAME, 50001, map[string]any{
-			"jsonrpc": "2.0",
-			"id":      rand.Int() + 1,
-			"method":  "blockchain.transaction.get_batch",
-			"params":  txIDs,
-		})
-		if err != nil {
-			sendErrorResponse(w, 502, "The hub did not answer: "+err.Error())
-			return
-		}
-		var transactionOk bool
-		if transactionData, transactionOk = transactionResp["result"].(map[string]any); !transactionOk {
-			sendErrorResponse(w, 502, "The hub sent an unexpected reply to the transaction request.")
-			return
-		}
-	}
-
-	var items []map[string]any = []map[string]any{}
-
-	if ok {
-		for _, claim := range claims {
-			claimMap := claim.(map[int]any)
-
-			item := convertProtobufToClaim(claimMap, transactionData)
-
-			items = append(items, item)
-		}
-	}
-
-	totalItems, okTotal := (decodedProtobuf[3]).(uint64)
 
 	page, pageSize := claimSearchPaging(params)
 	var totalItemsFloat float64 = 0
@@ -1345,27 +1247,7 @@ func handleJSONRPCMessagePreferenceSet(rpcServer *RPCServer, w http.ResponseWrit
 	handleUnauthorized(w)
 }
 
-func handleJSONRPCMessagePublish(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessagePurchaseCreate(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessagePurchaseList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	user, authenticated := rpcServer.authManager.ValidateUser(req)
 	if authenticated {
 		_ = user
@@ -1646,16 +1528,6 @@ func handleJSONRPCMessageStop(rpcServer *RPCServer, w http.ResponseWriter, req *
 	handleUnauthorized(w)
 }
 
-func handleJSONRPCMessageStreamAbandon(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageStreamCostEstimate(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	// Relaxed
 	paramsMap, paramsMapOk := params.(map[string]any)
@@ -1757,56 +1629,10 @@ func handleJSONRPCMessageStreamCreate(rpcServer *RPCServer, w http.ResponseWrite
 }
 
 func handleJSONRPCMessageStreamList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageStreamRepost(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
+	listOwnedClaims(rpcServer, w, req, params, []string{"stream"})
 }
 
 func handleJSONRPCMessageStreamUpdate(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageSupportAbandon(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageSupportCreate(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageSupportList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	user, authenticated := rpcServer.authManager.ValidateUser(req)
 	if authenticated {
 		_ = user
@@ -1858,16 +1684,6 @@ func handleJSONRPCMessageTracemallocTop(rpcServer *RPCServer, w http.ResponseWri
 	sendErrorResponse(w, 404, "Tracemalloc has been deprecated.")
 }
 
-func handleJSONRPCMessageTransactionList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageTransactionShow(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	// Relaxed
 	paramsMap, paramsMapOk := params.(map[string]any)
@@ -1898,27 +1714,7 @@ func handleJSONRPCMessageTransactionShow(rpcServer *RPCServer, w http.ResponseWr
 	sendErrorResponse(w, int(errorObj["code"].(float64)), errorObj["message"].(string))
 }
 
-func handleJSONRPCMessageTxoList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageTxoPlot(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageTxoSpend(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	user, authenticated := rpcServer.authManager.ValidateUser(req)
 	if authenticated {
 		_ = user
@@ -2034,16 +1830,6 @@ func handleJSONRPCMessageWalletBalance(rpcServer *RPCServer, w http.ResponseWrit
 
 // hubClient calls the wallet server and returns the "result" of its reply.
 type hubClient struct{}
-
-func (hubClient) Call(method string, params any) (any, error) {
-	resp, err := SendJSON(TMP_HUB_HOSTNAME, 50001, map[string]any{
-		"jsonrpc": "2.0",
-		"id":      rand.Int() + 1,
-		"method":  method,
-		"params":  params,
-	})
-	return hubResult(method, resp, err)
-}
 
 func hubResult(method string, resp map[string]any, err error) (any, error) {
 	if err != nil {
@@ -2219,16 +2005,6 @@ func handleJSONRPCMessageWalletRemove(rpcServer *RPCServer, w http.ResponseWrite
 			"id":   walletObj.ID,
 			"name": walletObj.Name,
 		})
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageWalletSend(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Wallet commands are not implemented for now.")
 		return
 	}
 	handleUnauthorized(w)
