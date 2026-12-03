@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/decred/dcrd/dcrec/secp256k1/v4"
@@ -202,4 +203,53 @@ func mustHex(encoded string) []byte {
 		panic(err)
 	}
 	return decoded
+}
+
+// ChannelKeyOf is the key of the channel with the public key (as its claim holds it), if the account has it.
+func (account *Account) ChannelKeyOf(public []byte) (*ChannelKey, error) {
+	address, err := PublicKeyAddress(public)
+	if err != nil {
+		return nil, err
+	}
+	raw, has := account.Certificates[address]
+	if !has {
+		return nil, errors.New("this wallet does not have the key of the channel")
+	}
+	var encoded string
+	if err := json.Unmarshal(raw, &encoded); err != nil {
+		return nil, errors.New("the channel's key is not kept as lbry-sdk keeps it")
+	}
+	key, err := ParseChannelKey(encoded)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(key.PublicKey(), public) {
+		return nil, errors.New("the key kept for the channel is not the channel's")
+	}
+	return key, nil
+}
+
+// RepostClaimValue is the value of a claim that reposts the claim with the id (as it is shown): a ClaimReference,
+// field 4 of claim.proto, holding the id as a script writes it, and the title, description, thumbnail and tags.
+func RepostClaimValue(claimID string, details ChannelDetails) ([]byte, error) {
+	id, err := hex.DecodeString(claimID)
+	if err != nil || len(id) != 20 {
+		return nil, fmt.Errorf("%q is not a claim id", claimID)
+	}
+	slices.Reverse(id)
+	reference := protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), id)
+	value := protowire.AppendBytes(protowire.AppendTag(nil, 4, protowire.BytesType), reference)
+	if details.Title != "" {
+		value = protowire.AppendString(protowire.AppendTag(value, 8, protowire.BytesType), details.Title)
+	}
+	if details.Description != "" {
+		value = protowire.AppendString(protowire.AppendTag(value, 9, protowire.BytesType), details.Description)
+	}
+	if details.ThumbnailURL != "" {
+		value = protowire.AppendBytes(protowire.AppendTag(value, 10, protowire.BytesType), sourceURL(details.ThumbnailURL))
+	}
+	for _, tag := range details.Tags {
+		value = protowire.AppendString(protowire.AppendTag(value, 11, protowire.BytesType), tag)
+	}
+	return append([]byte{0}, value...), nil
 }
