@@ -34,7 +34,7 @@ func readSigned(t *testing.T, rawHex string) ([]signedInput, []txOutput) {
 	var outputs []txOutput
 	for count, i := r.compactSize(), uint64(0); i < count; i++ {
 		amount := r.take(8)
-		outputs = append(outputs, txOutput{int64(binary.LittleEndian.Uint64(amount)), append([]byte{}, r.take(r.compactSize())...)})
+		outputs = append(outputs, txOutput{amount: int64(binary.LittleEndian.Uint64(amount)), script: append([]byte{}, r.take(r.compactSize())...)})
 	}
 	if r.bad {
 		t.Fatal("malformed transaction")

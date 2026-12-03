@@ -211,6 +211,15 @@ func BuildTransaction(ledger *Ledger, spec Spec, options SendOptions) (*Built, e
 	for i, txo := range chosen {
 		inputs[i].point = outPoint{txo.TxID, txo.Index}
 	}
+	for i, output := range outputs {
+		if output.finish != nil {
+			script, err := output.finish(inputs[0].point)
+			if err != nil {
+				return nil, err
+			}
+			outputs[i] = txOutput{amount: output.amount, script: script}
+		}
+	}
 	if err := sign(ledger, inputs, outputs, chosen); err != nil {
 		return nil, err
 	}
