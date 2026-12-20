@@ -994,7 +994,7 @@ func handleJSONRPCMessageCollectionCreate(rpcServer *RPCServer, w http.ResponseW
 func handleJSONRPCMessageCollectionList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	_, authenticated := rpcServer.authManager.ValidateUser(req)
 	if authenticated {
-		// The daemon has no wallet-backed collections yet, so the list is empty.
+		// TODO: The daemon has no wallet-backed collections yet, so the list is empty.
 		sendEmptyPage(w, params)
 		return
 	}
@@ -1065,7 +1065,7 @@ func handleJSONRPCMessageFileDelete(rpcServer *RPCServer, w http.ResponseWriter,
 func handleJSONRPCMessageFileList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	_, authenticated := rpcServer.authManager.ValidateAdminUser(req)
 	if authenticated {
-		// The daemon does not track downloaded or kept files yet, so the list is empty.
+		// TODO: The daemon does not track downloaded or kept files yet, so the list is empty.
 		sendEmptyPage(w, params)
 		return
 	}
