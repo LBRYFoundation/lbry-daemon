@@ -19,6 +19,10 @@ type outPoint struct {
 type txOutput struct {
 	amount int64
 	script []byte
+	// finish, when there is one, makes the script once the transaction's inputs are known: a claim signed by a
+	// channel signs the transaction's first input, so it cannot be made before that is chosen. The script it has
+	// until then is the same size.
+	finish func(first outPoint) ([]byte, error)
 }
 
 type transaction struct {
