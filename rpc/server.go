@@ -2087,20 +2087,82 @@ func handleJSONRPCMessageWalletEncrypt(rpcServer *RPCServer, w http.ResponseWrit
 }
 
 func handleJSONRPCMessageWalletExport(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
+	user, authenticated := rpcServer.authManager.ValidateAdminUser(req)
 	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Wallet commands are not implemented for now.")
+		paramsMap, paramsMapOk := params.(map[string]any)
+		if !paramsMapOk {
+			paramsMap = map[string]any{}
+		}
+		walletID, err := GetStringParameter(paramsMap, "wallet_id", false, wallet.DEFAULT_WALLET)
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		walletObj := rpcServer.walletManager.Read(user, walletID)
+		if walletObj == nil {
+			sendErrorResponse(w, 400, "Wallet does not exist.")
+			return
+		}
+		exporter, ok := rpcServer.walletManager.(interface {
+			Export(*wallet.Wallet) ([]byte, error)
+		})
+		if !ok {
+			sendErrorResponse(w, 501, "This wallet manager cannot export.")
+			return
+		}
+		content, err := exporter.Export(walletObj)
+		if err != nil {
+			sendErrorResponse(w, 500, err.Error())
+			return
+		}
+		// Like lbry-sdk: the wallet's JSON as a string.
+		sendResultResponse(w, string(content))
 		return
 	}
 	handleUnauthorized(w)
 }
 
 func handleJSONRPCMessageWalletImport(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
+	user, authenticated := rpcServer.authManager.ValidateAdminUser(req)
 	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Wallet commands are not implemented for now.")
+		paramsMap, paramsMapOk := params.(map[string]any)
+		if !paramsMapOk {
+			sendErrorResponse(w, 400, "Parameters not present.")
+			return
+		}
+		data, err := GetStringParameter(paramsMap, "data", true, "")
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		password, err := GetStringParameter(paramsMap, "password", false, "")
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		walletID, err := GetStringParameter(paramsMap, "wallet_id", false, wallet.DEFAULT_WALLET)
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		walletObj := rpcServer.walletManager.Read(user, walletID)
+		if walletObj == nil {
+			sendErrorResponse(w, 400, "Wallet does not exist.")
+			return
+		}
+		importer, ok := rpcServer.walletManager.(interface {
+			Import(*wallet.Wallet, []byte, string) (wallet.Imported, error)
+		})
+		if !ok {
+			sendErrorResponse(w, 501, "This wallet manager cannot import.")
+			return
+		}
+		imported, err := importer.Import(walletObj, []byte(data), password)
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		sendResultResponse(w, imported)
 		return
 	}
 	handleUnauthorized(w)
