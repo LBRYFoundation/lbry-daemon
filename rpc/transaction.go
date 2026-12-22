@@ -11,8 +11,9 @@ import (
 
 // LBRY script opcodes.
 const (
-	opClaimName   = 0xb5
-	opUpdateClaim = 0xb7
+	opClaimName    = 0xb5
+	opSupportClaim = 0xb6
+	opUpdateClaim  = 0xb7
 )
 
 // TxOutput represents a parsed transaction output.
@@ -27,6 +28,7 @@ type ClaimScript struct {
 	ClaimID   []byte // 20 bytes, present for update claims
 	ClaimData []byte // protobuf-encoded claim
 	IsUpdate  bool
+	IsSupport bool // a support of the claim with ClaimID, which has no claim data unless it carries a comment
 }
 
 // readCompactSize reads a Bitcoin compact size integer.
@@ -224,6 +226,19 @@ func parseClaimScript(script []byte) (*ClaimScript, error) {
 			ClaimData: claimData,
 			IsUpdate:  true,
 		}, nil
+
+	case opSupportClaim:
+		// OP_SUPPORT_CLAIM <name> <claim_id_20b> OP_2DROP OP_DROP, or with a <data> push before OP_2DROP OP_2DROP
+		nameBytes, n := readPushData(script, 1)
+		if n == 0 {
+			return nil, fmt.Errorf("failed to read the supported claim's name")
+		}
+		claimIDBytes, n2 := readPushData(script, 1+n)
+		if n2 == 0 {
+			return nil, fmt.Errorf("failed to read the supported claim's id")
+		}
+		data, _ := readPushData(script, 1+n+n2)
+		return &ClaimScript{Name: string(nameBytes), ClaimID: claimIDBytes, ClaimData: data, IsSupport: true}, nil
 
 	default:
 		return nil, fmt.Errorf("not a claim script (opcode 0x%02x)", script[0])
