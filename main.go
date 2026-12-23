@@ -5,6 +5,7 @@ import (
 	"lbry/daemon/auth"
 	"lbry/daemon/blob"
 	"lbry/daemon/dht"
+	"lbry/daemon/environment"
 	"lbry/daemon/peer"
 	"lbry/daemon/reflector"
 	"lbry/daemon/rpc"
@@ -25,6 +26,9 @@ func main() {
 	//blob.NewManager(node)
 
 	authManager := auth.NewDefaultAuthManager()
+	if environment.AdminUsername() != "" && environment.AdminPassword() != "" {
+		authManager = auth.NewAdminAuthManager(environment.AdminUsername(), environment.AdminPassword())
+	}
 
 	blobManager := &blob.BlobManager{
 		Blobs: map[string][]byte{},
