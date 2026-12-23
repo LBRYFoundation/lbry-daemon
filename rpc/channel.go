@@ -4,17 +4,16 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"lbry/daemon/wallet"
 	"log"
 	"math/rand"
-	"net/http"
 	"slices"
-	"sort"
-
-	"lbry/daemon/wallet"
 )
 
 // hubClaimSearchLimit is the most claims the wallet server answers for one search.
 const hubClaimSearchLimit = 50
+
+const TMP_HUB_HOSTNAME = "hub.lbry.grin.io"
 
 // hubClaimSearch asks the wallet server for claims and turns them into lbry-sdk's claim objects. The total is
 // only known when the hub said it.
@@ -143,96 +142,6 @@ func claimIDOf(output wallet.ClaimOutput) (string, string, bool) {
 		return "", "", false
 	}
 	return hex.EncodeToString(ComputeClaimID(reverseBytes(txHash), output.Index)), script.Name, true
-}
-
-func handleJSONRPCMessageChannelList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if !authenticated {
-		handleUnauthorized(w)
-		return
-	}
-	paramsMap, paramsMapOk := params.(map[string]any)
-	if !paramsMapOk {
-		paramsMap = map[string]any{}
-	}
-	walletID, err := GetStringParameter(paramsMap, "wallet_id", false, wallet.DEFAULT_WALLET)
-	if err != nil {
-		sendErrorResponse(w, 400, err.Error())
-		return
-	}
-	walletObj := rpcServer.walletManager.Read(user, walletID)
-	if walletObj == nil {
-		sendErrorResponse(w, 400, "Wallet does not exist.")
-		return
-	}
-	isSpent, err := GetBooleanParameter(paramsMap, "is_spent", false, false)
-	if err != nil {
-		sendErrorResponse(w, 400, err.Error())
-		return
-	}
-	if isSpent {
-		sendErrorResponse(w, 501, "Parameter 'is_spent' is not supported yet: the daemon only knows the unspent channels.")
-		return
-	}
-	noTotals, err := GetBooleanParameter(paramsMap, "no_totals", false, false)
-	if err != nil {
-		sendErrorResponse(w, 400, err.Error())
-		return
-	}
-	page, err := GetIntegerParameter(paramsMap, "page", false, 1)
-	if err != nil {
-		sendErrorResponse(w, 400, err.Error())
-		return
-	}
-	pageSize, err := GetIntegerParameter(paramsMap, "page_size", false, 0)
-	if err != nil {
-		sendErrorResponse(w, 400, err.Error())
-		return
-	}
-	names, namesOk := stringList(paramsMap["name"])
-	claimIDs, claimIDsOk := stringList(paramsMap["claim_id"])
-	if !namesOk || !claimIDsOk {
-		sendErrorResponse(w, 400, "Parameters 'name' and 'claim_id' must be strings or lists of strings.")
-		return
-	}
-
-	accounts := walletObj.Accounts
-	if HasParameter(paramsMap, "account_id") {
-		accountID, err := GetStringParameter(paramsMap, "account_id", true, "")
-		if err != nil {
-			sendErrorResponse(w, 400, err.Error())
-			return
-		}
-		account := walletObj.GetAccountByID(accountID)
-		if account == nil {
-			sendErrorResponse(w, 400, "Account does not exist.")
-			return
-		}
-		accounts = []*wallet.Account{account}
-	}
-
-	channels, err := ownedChannels(rpcServer.hub, accounts, names, claimIDs)
-	if err != nil {
-		sendErrorResponse(w, 502, err.Error())
-		return
-	}
-	items := make([]map[string]any, 0, len(channels))
-	for _, channel := range channels {
-		items = append(items, channel.item)
-	}
-	// Newest first, as lbry-sdk lists outputs.
-	sort.SliceStable(items, func(i, j int) bool {
-		a, _ := items[i]["height"].(uint64)
-		b, _ := items[j]["height"].(uint64)
-		return a > b
-	})
-
-	result := Paginate(items, uint(max(page, 0)), uint(max(pageSize, 0))).ToMap()
-	if noTotals {
-		delete(result, "total_items")
-		delete(result, "total_pages")
-	}
-	sendResultResponse(w, result)
 }
 
 // ownedChannel is a channel the wallet holds, as lbry-sdk's claim object, and the account that holds it.
