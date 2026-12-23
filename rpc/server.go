@@ -29,8 +29,6 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-const TMP_HUB_HOSTNAME = "hub.lbry.grin.io"
-
 type RPCServer struct {
 	authManager   auth.AuthManager
 	blobManager   *blob.BlobManager
@@ -39,6 +37,7 @@ type RPCServer struct {
 	httpServer    http.Server
 	walletManager wallet.WalletManager
 	hub           wallet.Hub
+	hubs          *hubPool
 }
 
 func NewRPCServer(configuration settings.Configuration, authManager auth.AuthManager, blobManager *blob.BlobManager, dhtNode *dht.Node, walletManager wallet.WalletManager) *RPCServer {
@@ -51,8 +50,9 @@ func NewRPCServer(configuration settings.Configuration, authManager auth.AuthMan
 		dhtNode:       dhtNode,
 		httpServer:    http.Server{Handler: rpcServeMux},
 		walletManager: walletManager,
-		hub:           hubClient{},
 	}
+	server.hubs = newHubPool(func() []hubServer { return serversFromSetting(configuration.Get("lbryum_servers")) })
+	server.hub = hubClient{server.hubs}
 
 	rpcServeMux.HandleFunc("/", server.handleJSONRPC)
 
@@ -890,7 +890,7 @@ func claimSearchPaging(params any) (int64, int64) {
 
 func handleJSONRPCMessageClaimSearch(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	// Relaxed
-	searchResp, err := SendJSON(TMP_HUB_HOSTNAME, 50001, map[string]any{
+	searchResp, err := rpcServer.hubs.Send(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      rand.Int() + 1,
 		"method":  "blockchain.claimtrie.search",
@@ -928,7 +928,7 @@ func handleJSONRPCMessageClaimSearch(rpcServer *RPCServer, w http.ResponseWriter
 
 	transactionData := map[string]any{}
 	if len(txIDs) > 0 {
-		transactionResp, err := SendJSON(TMP_HUB_HOSTNAME, 50001, map[string]any{
+		transactionResp, err := rpcServer.hubs.Send(map[string]any{
 			"jsonrpc": "2.0",
 			"id":      rand.Int() + 1,
 			"method":  "blockchain.transaction.get_batch",
@@ -1121,7 +1121,7 @@ func handleJSONRPCMessageGet(rpcServer *RPCServer, w http.ResponseWriter, req *h
 		return
 	}
 
-	resolveResp, _ := SendJSON(TMP_HUB_HOSTNAME, 50001, map[string]any{
+	resolveResp, _ := rpcServer.hubs.Send(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      rand.Int() + 1,
 		"method":  "blockchain.claimtrie.resolve",
@@ -1158,7 +1158,7 @@ func handleJSONRPCMessageGet(rpcServer *RPCServer, w http.ResponseWriter, req *h
 			}
 		}
 
-		transactionResp, _ := SendJSON(TMP_HUB_HOSTNAME, 50001, map[string]any{
+		transactionResp, _ := rpcServer.hubs.Send(map[string]any{
 			"jsonrpc": "2.0",
 			"id":      rand.Int() + 1,
 			"method":  "blockchain.transaction.get_batch",
@@ -1412,7 +1412,7 @@ func handleJSONRPCMessageResolve(rpcServer *RPCServer, w http.ResponseWriter, re
 		}
 	}
 
-	resolveResp, _ := SendJSON(TMP_HUB_HOSTNAME, 50001, map[string]any{
+	resolveResp, _ := rpcServer.hubs.Send(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      rand.Int() + 1,
 		"method":  "blockchain.claimtrie.resolve",
@@ -1452,7 +1452,7 @@ func handleJSONRPCMessageResolve(rpcServer *RPCServer, w http.ResponseWriter, re
 			}
 		}
 
-		transactionResp, _ := SendJSON(TMP_HUB_HOSTNAME, 50001, map[string]any{
+		transactionResp, _ := rpcServer.hubs.Send(map[string]any{
 			"jsonrpc": "2.0",
 			"id":      rand.Int() + 1,
 			"method":  "blockchain.transaction.get_batch",
@@ -1671,7 +1671,7 @@ func handleJSONRPCMessageStreamCostEstimate(rpcServer *RPCServer, w http.Respons
 		return
 	}
 
-	resolveResp, _ := SendJSON(TMP_HUB_HOSTNAME, 50001, map[string]any{
+	resolveResp, _ := rpcServer.hubs.Send(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      rand.Int() + 1,
 		"method":  "blockchain.claimtrie.resolve",
@@ -1708,7 +1708,7 @@ func handleJSONRPCMessageStreamCostEstimate(rpcServer *RPCServer, w http.Respons
 			}
 		}
 
-		transactionResp, _ := SendJSON(TMP_HUB_HOSTNAME, 50001, map[string]any{
+		transactionResp, _ := rpcServer.hubs.Send(map[string]any{
 			"jsonrpc": "2.0",
 			"id":      rand.Int() + 1,
 			"method":  "blockchain.transaction.get_batch",
@@ -1883,7 +1883,7 @@ func handleJSONRPCMessageTransactionShow(rpcServer *RPCServer, w http.ResponseWr
 		return
 	}
 
-	transactionResp, _ := SendJSON(TMP_HUB_HOSTNAME, 50001, map[string]any{
+	transactionResp, _ := rpcServer.hubs.Send(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      rand.Int() + 1,
 		"method":  "blockchain.transaction.info",
@@ -2035,7 +2035,17 @@ func handleJSONRPCMessageWalletBalance(rpcServer *RPCServer, w http.ResponseWrit
 }
 
 // hubClient calls the wallet server and returns the "result" of its reply.
-type hubClient struct{}
+type hubClient struct{ pool *hubPool }
+
+func (client hubClient) Call(method string, params any) (any, error) {
+	resp, err := client.pool.Send(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      rand.Int() + 1,
+		"method":  method,
+		"params":  params,
+	})
+	return hubResult(method, resp, err)
+}
 
 func hubResult(method string, resp map[string]any, err error) (any, error) {
 	if err != nil {
