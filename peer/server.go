@@ -139,7 +139,7 @@ func (peerServer PeerServer) handleConnection(conn net.Conn) {
 
 func (peerServer PeerServer) getAvailableBlobs(requestedBlobs []string) []string {
 	// Not nil: an empty answer is [] in the JSON, and not null.
-	var availableBlobs []string
+	availableBlobs := make([]string, 0)
 
 	for _, requestedBlob := range requestedBlobs {
 		if peerServer.blobManager.Has(requestedBlob) {
