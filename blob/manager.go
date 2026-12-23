@@ -2,24 +2,32 @@ package blob
 
 import (
 	"errors"
-	"fmt"
-	"lbry/daemon/dht"
 	"maps"
-	"net"
+	"os"
+	"path/filepath"
 	"slices"
 )
 
+// MemoryBlobManager A blob manager that only keeps the blobs in memory
 type MemoryBlobManager struct {
 	Blobs map[string][]byte
 }
 
-type FileBlobManager struct{}
+// FileBlobManager A blob manager that saves each blob in a file with the blob hash as file name
+type FileBlobManager struct {
+	Path string
+}
 
 var _ BlobManager = (*MemoryBlobManager)(nil)
+var _ BlobManager = (*FileBlobManager)(nil)
 
-//var _ BlobManager = (*FileBlobManager)(nil)
+func NewMemoryBlobManager() BlobManager {
+	return &MemoryBlobManager{
+		Blobs: make(map[string][]byte),
+	}
+}
 
-func NewDefaultAuthManager() BlobManager {
+func NewFileBlobManager() BlobManager {
 	return &MemoryBlobManager{
 		Blobs: make(map[string][]byte),
 	}
@@ -54,109 +62,63 @@ func (blobManager *MemoryBlobManager) Set(blobHash string, blobData []byte) erro
 	return nil
 }
 
-////////////////////////////////
-
-// downloadBlob finds peers via DHT and downloads the blob.
-func downloadBlob(blobHash string) ([]byte, error) {
-	hashBytes, err := hexToHash(blobHash)
-	if err != nil {
-		return nil, err
-	}
-
-	// Find peers that have this blob
-	//blobPeers, _ = m.dhtNode.FindValue(hashBytes)
-	blobPeers := []dht.Peer{}
-
-	// Static peers
-	blobPeers = append(blobPeers, dht.Peer{
-		ID:      hashBytes, //[48]byte{},
-		IP:      net.ParseIP("51.210.220.149"),
-		TCPPort: 5567,
-	})
-
-	if len(blobPeers) == 0 {
-		return nil, fmt.Errorf("no peers found for blob %s", blobHash[:12])
-	}
-
-	// Try each peer until one works
-	var lastErr error
-	for _, peer := range blobPeers {
-		if peer.TCPPort <= 0 {
-			continue
+func (blobManager *FileBlobManager) Delete(blobHash string) error {
+	if blobManager.Has(blobHash) {
+		err := os.Remove(filepath.Join(blobManager.Path, blobHash))
+		if err == nil {
+			return nil
 		}
-		data, err := DownloadBlob(peer.IP, peer.TCPPort, blobHash)
-		if err != nil {
-			lastErr = err
-			continue
+		return err
+	}
+	return errors.New("blob does not exist")
+}
+
+func (blobManager *FileBlobManager) Get(blobHash string) []byte {
+	if blobManager.Has(blobHash) {
+		data, err := os.ReadFile(filepath.Join(blobManager.Path, blobHash))
+		if err == nil {
+			return data
 		}
-		return data, nil
+		return nil
 	}
-
-	return nil, fmt.Errorf("all peers failed for blob %s: %v", blobHash[:12], lastErr)
+	return nil
 }
 
-func hexToHash(s string) ([dht.HashSize]byte, error) {
-	var h [dht.HashSize]byte
-	b, err := decodeHex(s)
-	if err != nil {
-		return h, err
+func (blobManager *FileBlobManager) Has(blobHash string) bool {
+	_, err := os.Stat(filepath.Join(blobManager.Path, blobHash))
+	if err == nil {
+		return true
 	}
-	if len(b) != dht.HashSize {
-		return h, fmt.Errorf("hash must be %d bytes", dht.HashSize)
-	}
-	copy(h[:], b)
-	return h, nil
+	return false
 }
 
-func decodeHex(s string) ([]byte, error) {
-	// Hex-encoded stream/file names
-	b := make([]byte, len(s)/2)
-	_, err := hexDecode(b, []byte(s))
-	if err != nil {
-		return nil, err
-	}
-	return b, nil
-}
-
-func hexDecode(dst, src []byte) (int, error) {
-	if len(src)%2 != 0 {
-		return 0, fmt.Errorf("odd hex length")
-	}
-	for i := 0; i < len(src)/2; i++ {
-		a := unhex(src[i*2])
-		b := unhex(src[i*2+1])
-		if a > 15 || b > 15 {
-			return 0, fmt.Errorf("invalid hex byte")
+func (blobManager *FileBlobManager) List() []string {
+	blobHashes := make([]string, 0)
+	entries, err := os.ReadDir(blobManager.Path)
+	if err == nil {
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				blobHashes = append(blobHashes, entry.Name())
+			}
 		}
-		dst[i] = (a << 4) | b
 	}
-	return len(src) / 2, nil
+	return blobHashes
 }
 
-func unhex(c byte) byte {
-	switch {
-	case c >= '0' && c <= '9':
-		return c - '0'
-	case c >= 'a' && c <= 'f':
-		return c - 'a' + 10
-	case c >= 'A' && c <= 'F':
-		return c - 'A' + 10
-	default:
-		return 255
+func (blobManager *FileBlobManager) Set(blobHash string, blobData []byte) error {
+	err := os.WriteFile(filepath.Join(blobManager.Path, blobHash), blobData, 644)
+	if err == nil {
+		return nil
 	}
+	return err
 }
-
-//func (blobManager *MemoryBlobManager) Clean() bool {
-//	// TODO: Implement
-//	return false
-//}
 
 func Reflect(blobManager BlobManager, blobHashes []string) []string {
-	// TODO: Implement
+	// TODO: Move and implement
 	return []string{}
 }
 
 func ReflectAll(blobManager BlobManager) bool {
-	// TODO: Implement
+	// TODO: Move and implement
 	return false
 }

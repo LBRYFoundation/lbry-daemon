@@ -32,7 +32,7 @@ func startServer(t *testing.T, settings ...func(*PeerServer)) *fixture {
 
 	data := bytes.Repeat([]byte("blob data "), 5000)
 	hash := hashOf(data)
-	blobManager := blob.NewDefaultAuthManager()
+	blobManager := blob.NewMemoryBlobManager()
 	blobManager.Set(hash, data)
 	server := NewPeerServer(blobManager)
 	for _, apply := range settings {

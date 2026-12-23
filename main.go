@@ -30,7 +30,7 @@ func main() {
 		authManager = auth.NewAdminAuthManager(environment.AdminUsername(), environment.AdminPassword())
 	}
 
-	blobManager := blob.NewDefaultAuthManager()
+	blobManager := blob.NewMemoryBlobManager()
 	walletManager := wallet.NewDefaultWalletManager(wallet.GetDefaultWalletDirectory())
 	if err := walletManager.(*wallet.DefaultWalletManager).Load(); err != nil {
 		fmt.Println("Error when loading wallets:", err)
