@@ -11,10 +11,22 @@ import (
 	"testing"
 )
 
-func newTestHandler(t *testing.T) http.Handler {
-	t.Setenv("ADMIN_USERNAME", "")
-	t.Setenv("ADMIN_PASSWORD", "")
-	server := NewRPCServer(settings.InitializeConfiguration(), &auth.UserAuthManager{}, &blob.BlobManager{}, nil, wallet.NewDefaultWalletManager(t.TempDir()))
+type requireCredentials struct{ username, password string }
+
+func (a requireCredentials) ValidateUser(req *http.Request) (*auth.User, bool) {
+	username, password, ok := req.BasicAuth()
+	if ok && username == a.username && password == a.password {
+		return nil, true
+	}
+	return nil, false
+}
+
+func (a requireCredentials) ValidateAdminUser(req *http.Request) (*auth.User, bool) {
+	return a.ValidateUser(req)
+}
+
+func newTestHandler(t *testing.T, authManager auth.AuthManager) http.Handler {
+	server := NewRPCServer(settings.InitializeConfiguration(), authManager, &blob.BlobManager{}, nil, wallet.NewDefaultWalletManager(t.TempDir()))
 	return server.httpServer.Handler
 }
 
@@ -58,9 +70,7 @@ func do(handler http.Handler, o opts) *httptest.ResponseRecorder {
 }
 
 func TestEveryClientNeedsCredentials(t *testing.T) {
-	handler := newTestHandler(t)
-	t.Setenv("ADMIN_USERNAME", "admin")
-	t.Setenv("ADMIN_PASSWORD", "s3cret")
+	handler := newTestHandler(t, requireCredentials{"admin", "s3cret"})
 	for name, o := range map[string]opts{
 		"loopback client":   {},
 		"remote address":    {remote: "203.0.113.9:4000"},
@@ -75,9 +85,7 @@ func TestEveryClientNeedsCredentials(t *testing.T) {
 }
 
 func TestAdminCredentialsWorkFromAnywhere(t *testing.T) {
-	handler := newTestHandler(t)
-	t.Setenv("ADMIN_USERNAME", "admin")
-	t.Setenv("ADMIN_PASSWORD", "s3cret")
+	handler := newTestHandler(t, requireCredentials{"admin", "s3cret"})
 	for name, o := range map[string]opts{
 		"loopback client": {},
 		"remote address":  {remote: "203.0.113.9:4000", host: "daemon.example:5279"},
@@ -94,9 +102,7 @@ func TestAdminCredentialsWorkFromAnywhere(t *testing.T) {
 // preflight still carries one, and the response must carry Access-Control-Allow-Origin, or Chromium will not
 // let the app read the answer.
 func TestDesktopPreflightAndPost(t *testing.T) {
-	handler := newTestHandler(t)
-	t.Setenv("ADMIN_USERNAME", "admin")
-	t.Setenv("ADMIN_PASSWORD", "s3cret")
+	handler := newTestHandler(t, requireCredentials{"admin", "s3cret"})
 
 	pre := do(handler, opts{method: "OPTIONS", origin: "file://"})
 	if pre.Code != http.StatusNoContent {
@@ -121,7 +127,7 @@ func TestDesktopPreflightAndPost(t *testing.T) {
 }
 
 func TestPreflightIsAnsweredWhateverTheOrigin(t *testing.T) {
-	handler := newTestHandler(t)
+	handler := newTestHandler(t, requireCredentials{"admin", "s3cret"})
 	rec := do(handler, opts{method: "OPTIONS", origin: "https://evil.example", remote: "203.0.113.9:4000"})
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status %d", rec.Code)

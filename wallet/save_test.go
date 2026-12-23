@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -75,7 +76,7 @@ func TestSaveKeepsWhatTheDaemonDoesNotKnow(t *testing.T) {
 	if saved["preferences"].(map[string]any)["local"].(map[string]any)["value"] != "changed" {
 		t.Errorf("preferences: %v", saved["preferences"])
 	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o640 {
+	if info, _ := os.Stat(path); runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
 		t.Errorf("mode %v", info.Mode())
 	}
 	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 1 {
@@ -147,6 +148,9 @@ func TestSaveAddsAnAccountToAPlainWallet(t *testing.T) {
 }
 
 func TestSaveFailureLeavesTheFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("directory permissions do not prevent writes on Windows")
+	}
 	manager, path := savedManager(t, savedFixture)
 	wallet := manager.Read(nil, "w")
 	wallet.Accounts[0].Name = "changed"

@@ -23,6 +23,15 @@ func (hub usedHub) Call(method string, params any) (any, error) {
 	return []any{}, nil
 }
 
+func (hub usedHub) CallMany(requests []wallet.HubRequest) ([]wallet.HubResponse, error) {
+	responses := make([]wallet.HubResponse, len(requests))
+	for i, request := range requests {
+		result, err := hub.Call(request.Method, request.Params)
+		responses[i] = wallet.HubResponse{Result: result, Err: err}
+	}
+	return responses, nil
+}
+
 const addressXpub = "xpub661MyMwAqRbcEYSGagKuFUqExQV8d2eizDP5SamP9TcLeqAk9JsrNexcG7MDch4KFDn8q8MASAtJEQfviZUhf6FVHbir7V5wN9h8zrFNiQg"
 const addressXpubTwo = "xpub661MyMwAqRbcEYSGagKuFUqExQV8d2eizDP5SamP9TcLeqAk9JsrNexcG7vovorzyLCiPg9afre6trjvEKGpwr9v4S2SwD4SsLW7HWiE5yG"
 
