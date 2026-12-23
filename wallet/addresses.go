@@ -3,7 +3,6 @@ package wallet
 import (
 	"errors"
 	"fmt"
-	"sync"
 )
 
 // AddressInfo is one address of an account, as lbry-sdk's address_list reports it.
@@ -80,34 +79,27 @@ func chainAddresses(hub Hub, account *Account, chain uint32) ([]AddressInfo, err
 }
 
 func historyLengths(hub Hub, keys []*ExtendedPublicKey) ([]int, error) {
-	lengths := make([]int, len(keys))
-	errs := make([]error, len(keys))
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, hubParallelism)
-	for i := range keys {
-		wg.Add(1)
-		slots <- struct{}{}
-		go func(i int) {
-			defer wg.Done()
-			defer func() { <-slots }()
-			history, err := hub.Call("blockchain.scripthash.get_history", []any{keys[i].ScriptHash()})
-			if err != nil {
-				errs[i] = err
-				return
-			}
-			items, isList := history.([]any)
-			if !isList {
-				errs[i] = fmt.Errorf("the wallet server sent an unexpected history for %s", keys[i].Address())
-				return
-			}
-			lengths[i] = len(items)
-		}(i)
+	requests := make([]HubRequest, len(keys))
+	for i, key := range keys {
+		requests[i] = HubRequest{"blockchain.scripthash.get_history", []any{key.ScriptHash()}}
 	}
-	wg.Wait()
-	for _, err := range errs {
-		if err != nil {
-			return nil, err
+	responses, err := hub.CallMany(requests)
+	if err != nil {
+		return nil, err
+	}
+	if len(responses) != len(keys) {
+		return nil, errors.New("the wallet server answered the wrong number of requests")
+	}
+	lengths := make([]int, len(keys))
+	for i, response := range responses {
+		if response.Err != nil {
+			return nil, response.Err
 		}
+		items, isList := response.Result.([]any)
+		if !isList {
+			return nil, fmt.Errorf("the wallet server sent an unexpected history for %s", keys[i].Address())
+		}
+		lengths[i] = len(items)
 	}
 	return lengths, nil
 }
