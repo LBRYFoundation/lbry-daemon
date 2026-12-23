@@ -766,7 +766,8 @@ func handleJSONRPCMessageBlobReflect(rpcServer *RPCServer, w http.ResponseWriter
 			return
 		}
 
-		resp := blob.Reflect(rpcServer.blobManager, blobHashes)
+		_ = blobHashes
+		resp := false // TODO: blob.Reflect(rpcServer.blobManager, blobHashes)
 
 		sendResultResponse(w, resp)
 		return
@@ -783,7 +784,7 @@ func handleJSONRPCMessageBlobReflectAll(rpcServer *RPCServer, w http.ResponseWri
 			return
 		}
 
-		resp := blob.ReflectAll(rpcServer.blobManager)
+		resp := []string{} // TODO: blob.ReflectAll(rpcServer.blobManager)
 
 		sendResultResponse(w, resp)
 		return

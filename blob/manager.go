@@ -106,19 +106,9 @@ func (blobManager *FileBlobManager) List() []string {
 }
 
 func (blobManager *FileBlobManager) Set(blobHash string, blobData []byte) error {
-	err := os.WriteFile(filepath.Join(blobManager.Path, blobHash), blobData, 644)
+	err := os.WriteFile(filepath.Join(blobManager.Path, blobHash), blobData, 0o644)
 	if err == nil {
 		return nil
 	}
 	return err
-}
-
-func Reflect(blobManager BlobManager, blobHashes []string) []string {
-	// TODO: Move and implement
-	return []string{}
-}
-
-func ReflectAll(blobManager BlobManager) bool {
-	// TODO: Move and implement
-	return false
 }
