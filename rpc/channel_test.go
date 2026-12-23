@@ -1,9 +1,14 @@
 package rpc
 
 import (
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
+	"lbry/daemon/auth"
+	"lbry/daemon/blob"
+	"lbry/daemon/settings"
 	"lbry/daemon/wallet"
 )
 
@@ -48,5 +53,17 @@ func TestClaimIDOf(t *testing.T) {
 
 	if _, _, ok := claimIDOf(wallet.ClaimOutput{Script: pay}); ok {
 		t.Error("a payment is not a claim")
+	}
+}
+
+// channel_list is answered by its own handler, not by the "not implemented" answer of the commands still to come:
+// a wallet that does not exist is refused by name, before anything is asked of the wallet server.
+func TestChannelListIsImplemented(t *testing.T) {
+	server := NewRPCServer(settings.InitializeConfiguration(), &auth.DefaultAuthManager{}, blob.NewMemoryBlobManager(), nil, wallet.NewDefaultWalletManager(t.TempDir()))
+	body := `{"jsonrpc":"2.0","id":1,"method":"channel_list","params":{"wallet_id":"no-such-wallet"}}`
+	rec := httptest.NewRecorder()
+	server.httpServer.Handler.ServeHTTP(rec, httptest.NewRequest("POST", "/", strings.NewReader(body)))
+	if reply := rec.Body.String(); !strings.Contains(reply, "Wallet does not exist.") || strings.Contains(reply, "not implemented") {
+		t.Errorf("channel_list answered %s", reply)
 	}
 }
