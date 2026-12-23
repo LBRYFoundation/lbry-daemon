@@ -60,6 +60,11 @@ func (sd *StreamDescriptor) TotalSize() int64 {
 	return total
 }
 
+// MIMEType guesses the content type from the stream's file name.
+func (sd *StreamDescriptor) MIMEType() string {
+	return guessMIME(sd.SuggestedFileName, sd.StreamName)
+}
+
 // DecryptBlob decrypts a single encrypted blob using AES-128-CBC with PKCS7 padding.
 func DecryptBlob(encrypted []byte, keyHex string, ivHex string) ([]byte, error) {
 	key, err := hex.DecodeString(keyHex)

@@ -5,9 +5,12 @@ import (
 	"lbry/daemon/dht"
 	"net"
 	"strings"
+	"sync"
 )
 
 type BlobManager struct {
+	// mu guards Blobs: the stream, peer, reflector and RPC servers all use the manager at once.
+	mu    sync.RWMutex
 	Blobs map[string][]byte
 }
 
@@ -34,18 +37,34 @@ func (blobManager *BlobManager) ReflectAll() bool {
 	return false
 }
 
+// Get returns a blob, downloading it first when it is not stored. The second result is false when the blob could not
+// be had, so a caller never receives empty data for a blob that failed to download.
 func (blobManager *BlobManager) Get(blobHash string) ([]byte, bool) {
+	blobManager.mu.RLock()
 	blobData, ok := blobManager.Blobs[blobHash]
-	if !ok {
-		// Temporary: Ensure blob
-		blobData, _ = downloadBlob(blobHash)
-		blobManager.Set(blobHash, blobData, false)
-		_, ok = blobManager.Blobs[blobHash]
+	blobManager.mu.RUnlock()
+	if ok {
+		return blobData, true
 	}
-	return blobData, ok
+
+	// Temporary: Ensure blob
+	blobData, err := downloadBlob(blobHash)
+	if err != nil || blobData == nil {
+		return nil, false
+	}
+	if blobManager.Set(blobHash, blobData, false) != nil {
+		return nil, false
+	}
+	return blobData, true
 }
 
 func (blobManager *BlobManager) Set(blobHash string, blobData []byte, isStreamDescriptor bool) error {
+	blobManager.mu.Lock()
+	defer blobManager.mu.Unlock()
+
+	if blobManager.Blobs == nil {
+		blobManager.Blobs = map[string][]byte{}
+	}
 	if isStreamDescriptor {
 		// TODO Process SD blob data
 		blobManager.Blobs[blobHash] = blobData
