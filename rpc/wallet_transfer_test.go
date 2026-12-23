@@ -27,7 +27,7 @@ func transferServer(t *testing.T, content string) (*RPCServer, string) {
 	if err := manager.(*wallet.DefaultWalletManager).Load(); err != nil {
 		t.Fatal(err)
 	}
-	return NewRPCServer(settings.InitializeConfiguration(), &auth.DefaultAuthManager{}, &blob.DefaultBlobManager{}, nil, manager), path
+	return NewRPCServer(settings.InitializeConfiguration(), &auth.DefaultAuthManager{}, blob.NewDefaultAuthManager(), nil, manager), path
 }
 
 func call(t *testing.T, server *RPCServer, method string, params map[string]any) map[string]any {

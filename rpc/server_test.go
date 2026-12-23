@@ -26,7 +26,7 @@ func (a requireCredentials) ValidateAdminUser(req *http.Request) (*auth.User, bo
 }
 
 func newTestHandler(t *testing.T, authManager auth.AuthManager) http.Handler {
-	server := NewRPCServer(settings.InitializeConfiguration(), authManager, &blob.DefaultBlobManager{}, nil, wallet.NewDefaultWalletManager(t.TempDir()))
+	server := NewRPCServer(settings.InitializeConfiguration(), authManager, blob.NewDefaultAuthManager(), nil, wallet.NewDefaultWalletManager(t.TempDir()))
 	return server.httpServer.Handler
 }
 

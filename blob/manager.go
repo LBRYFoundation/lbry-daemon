@@ -1,62 +1,56 @@
 package blob
 
 import (
+	"errors"
 	"fmt"
 	"lbry/daemon/dht"
+	"maps"
 	"net"
-	"strings"
+	"slices"
 )
 
-type DefaultBlobManager struct {
+type MemoryBlobManager struct {
 	Blobs map[string][]byte
 }
 
-var _ BlobManager = (*DefaultBlobManager)(nil)
+type FileBlobManager struct{}
 
-// dhtNode   *dht.Node
-// cache     map[string][]byte // blobHash -> decrypted content
-// cacheMu   sync.RWMutex
-// sdCache   map[string]*StreamDescriptor // sdHash -> descriptor
-// sdCacheMu sync.RWMutex
-// cache:   make(map[string][]byte),
-// sdCache: make(map[string]*StreamDescriptor),
+var _ BlobManager = (*MemoryBlobManager)(nil)
 
-func (blobManager *DefaultBlobManager) Clean() bool {
-	// TODO: Implement
-	return false
-}
+//var _ BlobManager = (*FileBlobManager)(nil)
 
-func (blobManager *DefaultBlobManager) Reflect(blobHashes []string) []string {
-	// TODO: Implement
-	return []string{}
-}
-
-func (blobManager *DefaultBlobManager) ReflectAll() bool {
-	// TODO: Implement
-	return false
-}
-
-func (blobManager *DefaultBlobManager) Get(blobHash string) ([]byte, bool) {
-	blobData, ok := blobManager.Blobs[blobHash]
-	if !ok {
-		// Temporary: Ensure blob
-		blobData, _ = downloadBlob(blobHash)
-		blobManager.Set(blobHash, blobData, false)
-		_, ok = blobManager.Blobs[blobHash]
+func NewDefaultAuthManager() BlobManager {
+	return &MemoryBlobManager{
+		Blobs: make(map[string][]byte),
 	}
-	return blobData, ok
 }
 
-func (blobManager *DefaultBlobManager) Set(blobHash string, blobData []byte, isStreamDescriptor bool) error {
-	if isStreamDescriptor {
-		// TODO Process SD blob data
-		blobManager.Blobs[blobHash] = blobData
-		//fmt.Printf("SD BLOB (%s) = %+v\n", blobHash, string(blobData))
+func (blobManager *MemoryBlobManager) Delete(blobHash string) error {
+	if blobManager.Has(blobHash) {
+		delete(blobManager.Blobs, blobHash)
 		return nil
 	}
-	// TODO Process blob data
+	return errors.New("blob does not exist")
+}
+
+func (blobManager *MemoryBlobManager) Get(blobHash string) []byte {
+	if blobManager.Has(blobHash) {
+		return blobManager.Blobs[blobHash]
+	}
+	return nil
+}
+
+func (blobManager *MemoryBlobManager) Has(blobHash string) bool {
+	_, ok := blobManager.Blobs[blobHash]
+	return ok
+}
+
+func (blobManager *MemoryBlobManager) List() []string {
+	return slices.Collect(maps.Keys(blobManager.Blobs))
+}
+
+func (blobManager *MemoryBlobManager) Set(blobHash string, blobData []byte) error {
 	blobManager.Blobs[blobHash] = blobData
-	//fmt.Printf("BLOB (%s) = %+v\n", blobHash, blobData)
 	return nil
 }
 
@@ -152,43 +146,17 @@ func unhex(c byte) byte {
 	}
 }
 
-func guessMIME(suggestedName, streamName string) string {
-	name := suggestedName
-	if name == "" {
-		name = streamName
-	}
-	// Decode hex-encoded name
-	if decoded, err := decodeHex(name); err == nil {
-		name = string(decoded)
-	}
+//func (blobManager *MemoryBlobManager) Clean() bool {
+//	// TODO: Implement
+//	return false
+//}
 
-	lower := strings.ToLower(name)
-	switch {
-	case strings.HasSuffix(lower, ".mp4"):
-		return "video/mp4"
-	case strings.HasSuffix(lower, ".webm"):
-		return "video/webm"
-	case strings.HasSuffix(lower, ".mkv"):
-		return "video/x-matroska"
-	case strings.HasSuffix(lower, ".mp3"):
-		return "audio/mpeg"
-	case strings.HasSuffix(lower, ".flac"):
-		return "audio/flac"
-	case strings.HasSuffix(lower, ".ogg"):
-		return "audio/ogg"
-	case strings.HasSuffix(lower, ".m4a"):
-		return "audio/mp4"
-	case strings.HasSuffix(lower, ".png"):
-		return "image/png"
-	case strings.HasSuffix(lower, ".jpg"), strings.HasSuffix(lower, ".jpeg"):
-		return "image/jpeg"
-	case strings.HasSuffix(lower, ".gif"):
-		return "image/gif"
-	case strings.HasSuffix(lower, ".webp"):
-		return "image/webp"
-	case strings.HasSuffix(lower, ".pdf"):
-		return "application/pdf"
-	default:
-		return "application/octet-stream"
-	}
+func Reflect(blobManager BlobManager, blobHashes []string) []string {
+	// TODO: Implement
+	return []string{}
+}
+
+func ReflectAll(blobManager BlobManager) bool {
+	// TODO: Implement
+	return false
 }

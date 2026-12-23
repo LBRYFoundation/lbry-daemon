@@ -90,7 +90,7 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 				return
 			}
 
-			err = reflectorServer.blobManager.Set(blobHash, blobData, false)
+			err = reflectorServer.blobManager.Set(blobHash, blobData)
 
 			jsonEncoder.Encode(map[string]any{
 				"received_blob": err == nil,
@@ -122,7 +122,7 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 				return
 			}
 
-			err = reflectorServer.blobManager.Set(sdBlobHash, sdBlobData, true)
+			err = reflectorServer.blobManager.Set(sdBlobHash, sdBlobData)
 
 			jsonEncoder.Encode(map[string]any{
 				"received_sd_blob": err == nil,

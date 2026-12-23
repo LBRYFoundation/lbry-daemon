@@ -48,7 +48,7 @@ func addressServer(t *testing.T, hub wallet.Hub) *RPCServer {
 	if err := manager.(*wallet.DefaultWalletManager).Load(); err != nil {
 		t.Fatal(err)
 	}
-	server := NewRPCServer(settings.InitializeConfiguration(), &auth.DefaultAuthManager{}, &blob.DefaultBlobManager{}, nil, manager)
+	server := NewRPCServer(settings.InitializeConfiguration(), &auth.DefaultAuthManager{}, blob.NewDefaultAuthManager(), nil, manager)
 	server.hub = hub
 	return server
 }

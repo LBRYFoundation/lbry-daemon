@@ -701,9 +701,14 @@ func handleJSONRPCMessageBlobClean(rpcServer *RPCServer, w http.ResponseWriter, 
 			return
 		}
 
-		resp := rpcServer.blobManager.Clean()
+		for _, blobHash := range rpcServer.blobManager.List() {
+			err := rpcServer.blobManager.Delete(blobHash)
+			if err != nil {
+				sendResultResponse(w, false)
+			}
+		}
 
-		sendResultResponse(w, resp)
+		sendResultResponse(w, true)
 		return
 	}
 	handleUnauthorized(w)
@@ -761,7 +766,7 @@ func handleJSONRPCMessageBlobReflect(rpcServer *RPCServer, w http.ResponseWriter
 			return
 		}
 
-		resp := rpcServer.blobManager.Reflect(blobHashes)
+		resp := blob.Reflect(rpcServer.blobManager, blobHashes)
 
 		sendResultResponse(w, resp)
 		return
@@ -778,7 +783,7 @@ func handleJSONRPCMessageBlobReflectAll(rpcServer *RPCServer, w http.ResponseWri
 			return
 		}
 
-		resp := rpcServer.blobManager.ReflectAll()
+		resp := blob.ReflectAll(rpcServer.blobManager)
 
 		sendResultResponse(w, resp)
 		return

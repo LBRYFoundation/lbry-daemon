@@ -139,11 +139,10 @@ func (peerServer PeerServer) handleConnection(conn net.Conn) {
 
 func (peerServer PeerServer) getAvailableBlobs(requestedBlobs []string) []string {
 	// Not nil: an empty answer is [] in the JSON, and not null.
-	availableBlobs := []string{}
+	var availableBlobs []string
 
 	for _, requestedBlob := range requestedBlobs {
-		_, ok := peerServer.blobManager.Get(requestedBlob)
-		if ok {
+		if peerServer.blobManager.Has(requestedBlob) {
 			availableBlobs = append(availableBlobs, requestedBlob)
 		}
 	}
@@ -157,8 +156,8 @@ func getBlobDataPaymentRate(blobDataPaymentRate float64) string {
 }
 
 func (peerServer PeerServer) getRequestedBlob(requestedBlob string) (map[string]any, []byte) {
-	blobData, ok := peerServer.blobManager.Get(requestedBlob)
-	if ok {
+	if peerServer.blobManager.Has(requestedBlob) {
+		blobData := peerServer.blobManager.Get(requestedBlob)
 		return map[string]any{
 			"blob_hash": requestedBlob,
 			"length":    len(blobData),

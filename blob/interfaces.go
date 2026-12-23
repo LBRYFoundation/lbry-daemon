@@ -1,9 +1,9 @@
 package blob
 
 type BlobManager interface {
-	Clean() bool
-	Get(string) ([]byte, bool)
-	Reflect([]string) []string
-	ReflectAll() bool
-	Set(string, []byte, bool) error
+	Delete(string) error
+	Get(string) []byte
+	Has(string) bool
+	List() []string
+	Set(string, []byte) error
 }

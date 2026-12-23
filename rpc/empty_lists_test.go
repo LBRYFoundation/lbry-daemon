@@ -12,7 +12,7 @@ import (
 )
 
 func TestListsThatHaveNothingYetAreEmptyPages(t *testing.T) {
-	server := NewRPCServer(settings.InitializeConfiguration(), &auth.DefaultAuthManager{}, &blob.DefaultBlobManager{}, nil, wallet.NewDefaultWalletManager(t.TempDir()))
+	server := NewRPCServer(settings.InitializeConfiguration(), &auth.DefaultAuthManager{}, blob.NewDefaultAuthManager(), nil, wallet.NewDefaultWalletManager(t.TempDir()))
 	for _, method := range []string{"file_list", "collection_list"} {
 		for name, tc := range map[string]struct {
 			params          string

@@ -62,12 +62,12 @@ func (contentServer *StreamServer) handleStream(w http.ResponseWriter, req *http
 }
 
 func (contentServer *StreamServer) handleSDHash(w http.ResponseWriter, req *http.Request, sdHash string) {
-	blobData, ok := contentServer.blobManager.Get(sdHash)
-	if !ok {
+	if !contentServer.blobManager.Has(sdHash) {
 		http.Error(w, "Blob not found.", http.StatusNotFound)
 		return
 	}
 
+	blobData := contentServer.blobManager.Get(sdHash)
 	var streamDescriptor map[string]any
 	err := json.NewDecoder(bytes.NewReader(blobData)).Decode(&streamDescriptor)
 	if err != nil {
@@ -91,11 +91,11 @@ func (contentServer *StreamServer) handleSDHash(w http.ResponseWriter, req *http
 		blobNum := int(blobMap["blob_num"].(float64))
 		blobHash := blobMap["blob_hash"].(string)
 
-		subBlobData, subOk := contentServer.blobManager.Get(blobHash)
-		if !subOk {
+		if !contentServer.blobManager.Has(blobHash) {
 			http.Error(w, "Cannot retrieve all blobs.", http.StatusInternalServerError)
 			return
 		}
+		subBlobData := contentServer.blobManager.Get(blobHash)
 		iv := blobMap["iv"].(string)
 		decrypted, err := blob.DecryptBlob(subBlobData, key, iv)
 		if err != nil {
