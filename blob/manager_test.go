@@ -1,0 +1,215 @@
+package blob
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+type blobManagerFactory struct {
+	name string
+	open func(t *testing.T) BlobManager
+}
+
+var blobManagers = []blobManagerFactory{
+	{"memory", func(t *testing.T) BlobManager {
+		return &MemoryBlobManager{Blobs: map[string][]byte{}}
+	}},
+	{"file", func(t *testing.T) BlobManager {
+		return &FileBlobManager{Path: t.TempDir()}
+	}},
+}
+
+func sortedList(manager BlobManager) []string {
+	hashes := manager.List()
+	slices.Sort(hashes)
+	return hashes
+}
+
+func TestNewMemoryBlobManager(t *testing.T) {
+	manager, ok := NewMemoryBlobManager().(*MemoryBlobManager)
+	if !ok {
+		t.Fatalf("NewMemoryBlobManager returned %T", manager)
+	}
+	if err := manager.Set("hash", []byte("data")); err != nil {
+		t.Fatal(err)
+	}
+	if got := manager.Get("hash"); !bytes.Equal(got, []byte("data")) {
+		t.Errorf("Get returned %q, want %q", got, "data")
+	}
+}
+
+func TestNewFileBlobManager(t *testing.T) {
+	path := t.TempDir()
+	manager, ok := NewFileBlobManager(path).(*FileBlobManager)
+	if !ok {
+		t.Fatalf("NewFileBlobManager returned %T", manager)
+	}
+	if manager.Path != path {
+		t.Errorf("Path = %q, want %q", manager.Path, path)
+	}
+}
+
+func TestBlobManagersStartEmpty(t *testing.T) {
+	for _, factory := range blobManagers {
+		t.Run(factory.name, func(t *testing.T) {
+			manager := factory.open(t)
+			if manager.Has("missing") {
+				t.Error("Has reported a missing blob as present")
+			}
+			if got := manager.Get("missing"); got != nil {
+				t.Errorf("Get of a missing blob = %v, want nil", got)
+			}
+			if hashes := manager.List(); len(hashes) != 0 {
+				t.Errorf("List = %v, want empty", hashes)
+			}
+			if err := manager.Delete("missing"); err == nil {
+				t.Error("Delete of a missing blob must fail")
+			}
+		})
+	}
+}
+
+func TestBlobManagersSetGetHasListAndOverwrite(t *testing.T) {
+	for _, factory := range blobManagers {
+		t.Run(factory.name, func(t *testing.T) {
+			manager := factory.open(t)
+			first := []byte("first\x00blob")
+			second := []byte{0xff, 0x00, 0x01, 0x02}
+
+			if err := manager.Set("a", first); err != nil {
+				t.Fatal(err)
+			}
+			if err := manager.Set("b", second); err != nil {
+				t.Fatal(err)
+			}
+			if !manager.Has("a") || !manager.Has("b") {
+				t.Error("Has did not report stored blobs")
+			}
+			if got := manager.Get("a"); !bytes.Equal(got, first) {
+				t.Errorf("Get(a) = %v, want %v", got, first)
+			}
+			if got := manager.Get("b"); !bytes.Equal(got, second) {
+				t.Errorf("Get(b) = %v, want %v", got, second)
+			}
+			if hashes := sortedList(manager); !slices.Equal(hashes, []string{"a", "b"}) {
+				t.Errorf("List = %v, want [a b]", hashes)
+			}
+
+			replacement := []byte("replacement")
+			if err := manager.Set("a", replacement); err != nil {
+				t.Fatal(err)
+			}
+			if got := manager.Get("a"); !bytes.Equal(got, replacement) {
+				t.Errorf("Get(a) after overwrite = %v, want %v", got, replacement)
+			}
+			if hashes := sortedList(manager); !slices.Equal(hashes, []string{"a", "b"}) {
+				t.Errorf("List after overwrite = %v, want [a b]", hashes)
+			}
+
+			if err := manager.Set("empty", []byte{}); err != nil {
+				t.Fatal(err)
+			}
+			if !manager.Has("empty") {
+				t.Error("Has did not report an empty blob")
+			}
+			if got := manager.Get("empty"); len(got) != 0 {
+				t.Errorf("Get(empty) = %v, want empty", got)
+			}
+		})
+	}
+}
+
+func TestBlobManagersDelete(t *testing.T) {
+	for _, factory := range blobManagers {
+		t.Run(factory.name, func(t *testing.T) {
+			manager := factory.open(t)
+			if err := manager.Set("a", []byte("a")); err != nil {
+				t.Fatal(err)
+			}
+			if err := manager.Set("b", []byte("b")); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := manager.Delete("a"); err != nil {
+				t.Fatalf("Delete(a): %v", err)
+			}
+			if manager.Has("a") {
+				t.Error("Has(a) is still true after Delete")
+			}
+			if got := manager.Get("a"); got != nil {
+				t.Errorf("Get(a) after Delete = %v, want nil", got)
+			}
+			if hashes := sortedList(manager); !slices.Equal(hashes, []string{"b"}) {
+				t.Errorf("List after Delete = %v, want [b]", hashes)
+			}
+			if err := manager.Delete("a"); err == nil {
+				t.Error("deleting an already deleted blob must fail")
+			}
+			if got := manager.Get("b"); !bytes.Equal(got, []byte("b")) {
+				t.Errorf("deleting a removed another blob: %v", got)
+			}
+		})
+	}
+}
+
+func TestFileBlobManagerStoresBlobsBelowItsPath(t *testing.T) {
+	dir := t.TempDir()
+	manager := &FileBlobManager{Path: dir}
+	data := []byte("descriptor or content blob")
+
+	if err := manager.Set("blobhash", data); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := os.ReadFile(filepath.Join(dir, "blobhash"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(stored, data) {
+		t.Errorf("file contents = %v, want %v", stored, data)
+	}
+
+	reopened := &FileBlobManager{Path: dir}
+	if !reopened.Has("blobhash") {
+		t.Error("a file blob manager must see blobs written by another instance")
+	}
+	if got := reopened.Get("blobhash"); !bytes.Equal(got, data) {
+		t.Errorf("reopened Get = %v, want %v", got, data)
+	}
+	if hashes := reopened.List(); !slices.Equal(hashes, []string{"blobhash"}) {
+		t.Errorf("reopened List = %v, want [blobhash]", hashes)
+	}
+	if err := reopened.Delete("blobhash"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "blobhash")); !os.IsNotExist(err) {
+		t.Errorf("deleted blob file still exists: %v", err)
+	}
+}
+
+func TestFileBlobManagerListSkipsDirectoriesAndMissingPath(t *testing.T) {
+	dir := t.TempDir()
+	manager := &FileBlobManager{Path: dir}
+	if err := manager.Set("blob", []byte("data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "subdir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if hashes := manager.List(); !slices.Equal(hashes, []string{"blob"}) {
+		t.Errorf("List = %v, want [blob]", hashes)
+	}
+
+	missing := &FileBlobManager{Path: filepath.Join(t.TempDir(), "missing")}
+	if missing.Has("blob") {
+		t.Error("Has on a missing directory must be false")
+	}
+	if got := missing.Get("blob"); got != nil {
+		t.Errorf("Get on a missing directory = %v, want nil", got)
+	}
+	if hashes := missing.List(); len(hashes) != 0 {
+		t.Errorf("List on a missing directory = %v, want empty", hashes)
+	}
+}

@@ -27,9 +27,9 @@ func NewMemoryBlobManager() BlobManager {
 	}
 }
 
-func NewFileBlobManager() BlobManager {
-	return &MemoryBlobManager{
-		Blobs: make(map[string][]byte),
+func NewFileBlobManager(path string) BlobManager {
+	return &FileBlobManager{
+		Path: path,
 	}
 }
 
