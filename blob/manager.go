@@ -7,9 +7,11 @@ import (
 	"strings"
 )
 
-type BlobManager struct {
+type DefaultBlobManager struct {
 	Blobs map[string][]byte
 }
+
+var _ BlobManager = (*DefaultBlobManager)(nil)
 
 // dhtNode   *dht.Node
 // cache     map[string][]byte // blobHash -> decrypted content
@@ -19,22 +21,22 @@ type BlobManager struct {
 // cache:   make(map[string][]byte),
 // sdCache: make(map[string]*StreamDescriptor),
 
-func (blobManager *BlobManager) Clean() bool {
+func (blobManager *DefaultBlobManager) Clean() bool {
 	// TODO: Implement
 	return false
 }
 
-func (blobManager *BlobManager) Reflect(blobHashes []string) []string {
+func (blobManager *DefaultBlobManager) Reflect(blobHashes []string) []string {
 	// TODO: Implement
 	return []string{}
 }
 
-func (blobManager *BlobManager) ReflectAll() bool {
+func (blobManager *DefaultBlobManager) ReflectAll() bool {
 	// TODO: Implement
 	return false
 }
 
-func (blobManager *BlobManager) Get(blobHash string) ([]byte, bool) {
+func (blobManager *DefaultBlobManager) Get(blobHash string) ([]byte, bool) {
 	blobData, ok := blobManager.Blobs[blobHash]
 	if !ok {
 		// Temporary: Ensure blob
@@ -45,7 +47,7 @@ func (blobManager *BlobManager) Get(blobHash string) ([]byte, bool) {
 	return blobData, ok
 }
 
-func (blobManager *BlobManager) Set(blobHash string, blobData []byte, isStreamDescriptor bool) error {
+func (blobManager *DefaultBlobManager) Set(blobHash string, blobData []byte, isStreamDescriptor bool) error {
 	if isStreamDescriptor {
 		// TODO Process SD blob data
 		blobManager.Blobs[blobHash] = blobData

@@ -30,7 +30,7 @@ func main() {
 		authManager = auth.NewAdminAuthManager(environment.AdminUsername(), environment.AdminPassword())
 	}
 
-	blobManager := &blob.BlobManager{
+	blobManager := &blob.DefaultBlobManager{
 		Blobs: map[string][]byte{},
 	}
 	walletManager := wallet.NewDefaultWalletManager(wallet.GetDefaultWalletDirectory())

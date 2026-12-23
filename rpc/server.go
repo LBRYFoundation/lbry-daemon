@@ -30,7 +30,7 @@ import (
 
 type RPCServer struct {
 	authManager   auth.AuthManager
-	blobManager   *blob.BlobManager
+	blobManager   blob.BlobManager
 	configuration settings.Configuration
 	dhtNode       *dht.Node
 	httpServer    http.Server
@@ -39,7 +39,7 @@ type RPCServer struct {
 	hubs          *hubPool
 }
 
-func NewRPCServer(configuration settings.Configuration, authManager auth.AuthManager, blobManager *blob.BlobManager, dhtNode *dht.Node, walletManager wallet.WalletManager) *RPCServer {
+func NewRPCServer(configuration settings.Configuration, authManager auth.AuthManager, blobManager blob.BlobManager, dhtNode *dht.Node, walletManager wallet.WalletManager) *RPCServer {
 	rpcServeMux := http.NewServeMux()
 
 	server := &RPCServer{

@@ -25,12 +25,12 @@ const maxConnections = 64
 const requestTimeout = 30 * time.Second
 
 type PeerServer struct {
-	blobManager    *blob.BlobManager
+	blobManager    blob.BlobManager
 	slots          chan struct{} // one for each connection allowed at once
 	requestTimeout time.Duration
 }
 
-func NewPeerServer(blobManager *blob.BlobManager) *PeerServer {
+func NewPeerServer(blobManager blob.BlobManager) *PeerServer {
 	return &PeerServer{
 		blobManager:    blobManager,
 		slots:          make(chan struct{}, maxConnections),

@@ -10,10 +10,10 @@ import (
 )
 
 type ReflectorServer struct {
-	blobManager *blob.BlobManager
+	blobManager blob.BlobManager
 }
 
-func NewReflectorServer(blobManager *blob.BlobManager) *ReflectorServer {
+func NewReflectorServer(blobManager blob.BlobManager) *ReflectorServer {
 	return &ReflectorServer{
 		blobManager: blobManager,
 	}
