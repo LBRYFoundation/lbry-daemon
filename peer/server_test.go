@@ -32,7 +32,7 @@ func startServer(t *testing.T, settings ...func(*PeerServer)) *fixture {
 
 	data := bytes.Repeat([]byte("blob data "), 5000)
 	hash := hashOf(data)
-	blobManager := &blob.BlobManager{
+	blobManager := &blob.DefaultBlobManager{
 		Blobs: map[string][]byte{hash: data},
 	}
 	server := NewPeerServer(blobManager)

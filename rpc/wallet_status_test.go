@@ -31,7 +31,7 @@ func walletStatus(t *testing.T, body string, userAgent string) (int, map[string]
 	if err := manager.(*wallet.DefaultWalletManager).Load(); err != nil {
 		t.Fatal(err)
 	}
-	server := NewRPCServer(settings.InitializeConfiguration(), &auth.DefaultAuthManager{}, &blob.BlobManager{}, nil, manager)
+	server := NewRPCServer(settings.InitializeConfiguration(), &auth.DefaultAuthManager{}, &blob.DefaultBlobManager{}, nil, manager)
 
 	req := httptest.NewRequest("POST", "/", strings.NewReader(body))
 	if userAgent != "" {
