@@ -5,9 +5,6 @@ import (
 	"net/http"
 )
 
-type User struct {
-}
-
 // DefaultAuthManager No authentication at all
 type DefaultAuthManager struct{}
 
@@ -32,8 +29,8 @@ func NewDefaultAuthManager() AuthManager {
 
 func NewAdminAuthManager(username string, password string) AuthManager {
 	return &AdminAuthManager{
-		UsernameAdmin: username, //environment.AdminUsername(),
-		PasswordAdmin: password, //environment.AdminPassword(),
+		UsernameAdmin: username,
+		PasswordAdmin: password,
 	}
 }
 
