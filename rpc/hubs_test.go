@@ -4,6 +4,7 @@ import (
 	"errors"
 	"lbry/daemon/settings"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 )
@@ -12,8 +13,11 @@ func testPool(down map[string]bool, tried *[]string) *hubPool {
 	pool := newHubPool(func() []hubServer {
 		return []hubServer{{"a", 1}, {"b", 1}, {"c", 1}}
 	})
+	var lock sync.Mutex
 	pool.send = func(host string, port int, req any) (map[string]any, error) {
+		lock.Lock()
 		*tried = append(*tried, host)
+		lock.Unlock()
 		if down[host] {
 			return nil, errors.New("dead")
 		}
@@ -80,5 +84,25 @@ func TestTheDefaultSettingGivesTwelveHubs(t *testing.T) {
 	servers := serversFromSetting(settings.InitializeConfiguration().Get("lbryum_servers"))
 	if len(servers) != 12 || servers[0].port != 50001 {
 		t.Errorf("got %v", servers)
+	}
+}
+
+func TestHubStatusSaysWhichHubsAnswerAndWhichIsInUse(t *testing.T) {
+	var tried []string
+	pool := testPool(map[string]bool{"a": true}, &tried)
+	servers, active := pool.Status()
+	if len(servers) != 3 || servers[0]["availability"] != false || servers[1]["availability"] != true || active != "b:1" {
+		t.Fatalf("got %v, active %q", servers, active)
+	}
+	// A second look inside the time to live does not ask the hubs again.
+	tried = nil
+	pool.Status()
+	if len(tried) != 0 {
+		t.Errorf("asked again: %v", tried)
+	}
+	// Once a request has used c, that is the hub in use.
+	pool.last = "c:1"
+	if _, active = pool.Status(); active != "c:1" {
+		t.Errorf("active %q", active)
 	}
 }

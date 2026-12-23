@@ -31,11 +31,12 @@ type hubPool struct {
 	mu     sync.Mutex
 	last   string               // the hub that answered last
 	failed map[string]time.Time // hubs that did not answer, and when
+	probed map[string]hubProbe  // what Status last found out about each hub
 	now    func() time.Time
 }
 
 func newHubPool(servers func() []hubServer) *hubPool {
-	return &hubPool{servers: servers, send: SendJSON, failed: map[string]time.Time{}, now: time.Now}
+	return &hubPool{servers: servers, send: SendJSON, failed: map[string]time.Time{}, probed: map[string]hubProbe{}, now: time.Now}
 }
 
 // serversFromSetting reads lbryum_servers as settings_get returns it: a list of [host, port] pairs.
@@ -104,4 +105,88 @@ func (p *hubPool) Send(req any) (map[string]any, error) {
 		errs = append(errs, fmt.Errorf("%s: %w", key, err))
 	}
 	return nil, fmt.Errorf("no hub answered: %w", errors.Join(errs...))
+}
+
+// Status probing: how long an answer is trusted, and how long a hub gets to answer one.
+const (
+	hubProbeTTL     = 30 * time.Second
+	hubProbeTimeout = 3 * time.Second
+)
+
+type hubProbe struct {
+	at      time.Time
+	ok      bool
+	latency time.Duration
+}
+
+// probe asks a hub for its version, which every hub answers, and times it.
+func (p *hubPool) probe(s hubServer) hubProbe {
+	started := p.now()
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.send(s.host, s.port, map[string]any{
+			"jsonrpc": "2.0", "id": 1, "method": "server.version", "params": []string{"lbry-daemon", "0.0"},
+		})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return hubProbe{at: p.now(), ok: err == nil, latency: p.now().Sub(started)}
+	case <-time.After(hubProbeTimeout):
+		return hubProbe{at: p.now(), ok: false}
+	}
+}
+
+// Status is the wallet part of the daemon's status: every hub of the setting with whether it answers and how fast,
+// and the one in use. Answers are kept for hubProbeTTL, so polling it does not ask the hubs each time.
+func (p *hubPool) Status() (servers []map[string]any, active string) {
+	configured := p.servers()
+	stale := []hubServer{}
+	p.mu.Lock()
+	for _, s := range configured {
+		if probe, has := p.probed[s.String()]; !has || p.now().Sub(probe.at) > hubProbeTTL {
+			stale = append(stale, s)
+		}
+	}
+	p.mu.Unlock()
+
+	results := make([]hubProbe, len(stale))
+	var wg sync.WaitGroup
+	for i, s := range stale {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i] = p.probe(s)
+		}()
+	}
+	wg.Wait()
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i, s := range stale {
+		p.probed[s.String()] = results[i]
+		if results[i].ok {
+			delete(p.failed, s.String())
+		} else {
+			p.failed[s.String()] = results[i].at
+		}
+	}
+	servers = []map[string]any{}
+	for _, s := range configured {
+		probe := p.probed[s.String()]
+		servers = append(servers, map[string]any{
+			"host": s.host, "port": s.port, "availability": probe.ok, "latency": float64(probe.latency) / float64(time.Millisecond),
+		})
+		if active == "" && probe.ok {
+			active = s.String()
+		}
+	}
+	if p.last != "" {
+		for _, s := range configured {
+			if s.String() == p.last {
+				active = p.last
+			}
+		}
+	}
+	return servers, active
 }
