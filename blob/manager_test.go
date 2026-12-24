@@ -213,3 +213,46 @@ func TestFileBlobManagerListSkipsDirectoriesAndMissingPath(t *testing.T) {
 		t.Errorf("List on a missing directory = %v, want empty", hashes)
 	}
 }
+
+func TestFileBlobManagerSetReportsWriteFailure(t *testing.T) {
+	manager := &FileBlobManager{Path: filepath.Join(t.TempDir(), "missing")}
+	if err := manager.Set("blob", []byte("data")); err == nil {
+		t.Fatal("Set into a missing directory must fail")
+	}
+}
+
+func TestFileBlobManagerGetReturnsNilWhenReadFails(t *testing.T) {
+	dir := t.TempDir()
+	manager := &FileBlobManager{Path: dir}
+	if err := os.Mkdir(filepath.Join(dir, "blob"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if !manager.Has("blob") {
+		t.Fatal("Has must report the entry as present")
+	}
+	if got := manager.Get("blob"); got != nil {
+		t.Errorf("Get with a read failure = %v, want nil", got)
+	}
+}
+
+func TestFileBlobManagerDeleteReportsRemoveFailure(t *testing.T) {
+	dir := t.TempDir()
+	manager := &FileBlobManager{Path: dir}
+	blobDir := filepath.Join(dir, "blob")
+	if err := os.Mkdir(blobDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(blobDir, "child")
+	if err := os.WriteFile(child, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !manager.Has("blob") {
+		t.Fatal("Has must report the entry as present")
+	}
+	if err := manager.Delete("blob"); err == nil {
+		t.Fatal("Delete of a non-empty directory must fail")
+	}
+	if _, err := os.Stat(child); err != nil {
+		t.Errorf("failed Delete removed the entry: %v", err)
+	}
+}
