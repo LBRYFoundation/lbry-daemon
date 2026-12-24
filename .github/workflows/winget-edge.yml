@@ -9,5 +9,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Set up MSbuild
-        uses: microsoft/setup-msbuild@v1
+      - name: Build AppX
+        run: MakeAppx pack /d . /p LBRY_Daemon.appx
+      - name: Build MSIX
+        run: MakeAppx pack /d . /p LBRY_Daemon.msix
