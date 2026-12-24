@@ -10,20 +10,6 @@ import (
 	"time"
 )
 
-// A request is a few hundred bytes. Anything near this size is a mistake or an attack.
-const maxRequestBytes = 64 * 1024
-
-// lbrynet asks about a handful of blobs at a time.
-const maxRequestedBlobs = 1000
-
-// A connection that keeps asking for ever is not a peer, it is a hold on the server.
-const maxRequestsPerConnection = 100000
-
-const maxConnections = 64
-
-// How long a peer has to send each request, and to take each answer.
-const requestTimeout = 30 * time.Second
-
 type PeerServer struct {
 	blobManager    blob.BlobManager
 	slots          chan struct{} // one for each connection allowed at once
@@ -64,14 +50,6 @@ func (peerServer PeerServer) Start(listener net.Listener) {
 	}
 }
 
-// The fields are typed, so a field of the wrong type is a decode error and never a panic. A pointer tells a field
-// that is missing from one that is empty.
-type request struct {
-	RequestedBlobs      *[]string `json:"requested_blobs"`
-	RequestedBlob       *string   `json:"requested_blob"`
-	BlobDataPaymentRate *float64  `json:"blob_data_payment_rate"`
-}
-
 func (peerServer PeerServer) handleConnection(conn net.Conn) {
 	defer func() { <-peerServer.slots }()
 	defer conn.Close()
@@ -85,7 +63,7 @@ func (peerServer PeerServer) handleConnection(conn net.Conn) {
 	for i := 0; i < maxRequestsPerConnection; i++ {
 		conn.SetReadDeadline(time.Now().Add(peerServer.requestTimeout))
 
-		var data request
+		var data BlobRequest
 		err := jsonDecoder.Decode(&data)
 		if err != nil {
 			if err == io.EOF {

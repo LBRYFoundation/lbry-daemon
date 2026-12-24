@@ -11,6 +11,7 @@ import (
 	"lbry/daemon/auth"
 	"lbry/daemon/blob"
 	"lbry/daemon/dht"
+	"lbry/daemon/reflector"
 	"lbry/daemon/settings"
 	"lbry/daemon/wallet"
 	"math/rand"
@@ -21,6 +22,7 @@ import (
 	"regexp"
 	"runtime/debug"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -766,8 +768,11 @@ func handleJSONRPCMessageBlobReflect(rpcServer *RPCServer, w http.ResponseWriter
 			return
 		}
 
-		_ = blobHashes
-		resp := false // TODO: blob.Reflect(rpcServer.blobManager, blobHashes)
+		reflectedBlobs := reflector.NewReflectorClient(rpcServer.blobManager).Reflect(blobHashes)
+
+		sort.Strings(blobHashes)
+		sort.Strings(reflectedBlobs)
+		resp := slices.Equal(blobHashes, reflectedBlobs)
 
 		sendResultResponse(w, resp)
 		return
@@ -784,7 +789,7 @@ func handleJSONRPCMessageBlobReflectAll(rpcServer *RPCServer, w http.ResponseWri
 			return
 		}
 
-		resp := []string{} // TODO: blob.ReflectAll(rpcServer.blobManager)
+		resp := reflector.NewReflectorClient(rpcServer.blobManager).Reflect(rpcServer.blobManager.List())
 
 		sendResultResponse(w, resp)
 		return
