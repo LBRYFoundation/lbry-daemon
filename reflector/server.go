@@ -31,18 +31,21 @@ func (reflectorServer ReflectorServer) Start(listener net.Listener) {
 }
 
 func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
-	defer conn.Close()
+	defer func(conn net.Conn) {
+		_ = conn.Close()
+	}(conn)
+
 	conn.SetReadDeadline(time.Now().Add(10 * time.Second)) // Prevent hanging
 
 	jsonDecoder := json.NewDecoder(conn)
 	jsonEncoder := json.NewEncoder(conn)
 
-	version := -1
+	clientVersion := -1
 
 	for {
-		var data map[string]any
+		var rawData json.RawMessage
 
-		err := jsonDecoder.Decode(&data)
+		err := jsonDecoder.Decode(&rawData)
 		if err != nil {
 			if err == io.EOF {
 				fmt.Println("Client disconnected")
@@ -51,90 +54,77 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 			continue
 		}
 
-		versionValue, hasVersion := data["version"]
-		if version == -1 {
-			if hasVersion {
-				version = int(versionValue.(float64))
-				jsonEncoder.Encode(map[string]any{
-					"version": version,
+		var versionRequest VersionRequest
+		isVersionRequest := json.Unmarshal(rawData, &versionRequest) != nil
+		if clientVersion == -1 {
+			if isVersionRequest {
+				clientVersion = versionRequest.Version
+
+				_ = jsonEncoder.Encode(VersionResponse{
+					Version: versionRequest.Version,
 				})
 				continue
 			}
-			conn.Close()
+			fmt.Println("First message should be the client version.")
 			return
 		}
 
-		blobHashValue, hasBlobHash := data["blob_hash"]
-		blobSizeValue, hasBlobSize := data["blob_size"]
-
-		sdBlobHashValue, hasSDBlobHash := data["sd_blob_hash"]
-		sdBlobSizeValue, hasSDBlobSize := data["sd_blob_size"]
-
-		if version >= 0 && hasBlobHash && hasBlobSize {
-			blobHash := blobHashValue.(string)
-			blobSize := int(blobSizeValue.(float64))
-
-			if len(blobHash) != 96 || blobSize <= 0 || blobSize > 2097152 {
-				conn.Close()
+		var blobHashRequest BlobHashRequest
+		isBlobHashRequest := json.Unmarshal(rawData, &versionRequest) != nil
+		if clientVersion >= 0 && isBlobHashRequest {
+			if len(blobHashRequest.BlobHash) != 96 || blobHashRequest.BlobSize <= 0 || blobHashRequest.BlobSize > 2097152 {
 				return
 			}
 
-			jsonEncoder.Encode(map[string]any{
-				"send_blob": true, // TODO: Improve response
+			jsonEncoder.Encode(BlobHashResponse{
+				SendBlob: true, // TODO: Improve response
 			})
 
-			blobData := make([]byte, blobSize)
+			blobData := make([]byte, blobHashRequest.BlobSize)
 			_, err := io.ReadFull(conn, blobData)
 			if err != nil {
-				conn.Close()
 				return
 			}
 
-			err = reflectorServer.blobManager.Set(blobHash, blobData)
+			err = reflectorServer.blobManager.Set(blobHashRequest.BlobHash, blobData)
 
-			jsonEncoder.Encode(map[string]any{
-				"received_blob": err == nil,
+			jsonEncoder.Encode(ReceivedBlobResponse{
+				ReceivedBlob: err == nil,
 			})
 			if err != nil {
-				conn.Close()
 				return
 			}
 			continue
 		}
 
-		if version >= 1 && hasSDBlobHash && hasSDBlobSize {
-			sdBlobHash := sdBlobHashValue.(string)
-			sdBlobSize := int(sdBlobSizeValue.(float64))
-
-			if len(sdBlobHash) != 96 || sdBlobSize <= 0 || sdBlobSize > 2097152 {
-				conn.Close()
+		var sdBlobHashRequest SDBlobHashRequest
+		isSDBlobHashRequest := json.Unmarshal(rawData, &versionRequest) != nil
+		if clientVersion >= 1 && isSDBlobHashRequest {
+			if len(sdBlobHashRequest.BlobHash) != 96 || sdBlobHashRequest.BlobSize <= 0 || sdBlobHashRequest.BlobSize > 2097152 {
 				return
 			}
 
-			jsonEncoder.Encode(map[string]any{
-				"send_sd_blob": true, // TODO: Improve response
+			jsonEncoder.Encode(SDBlobHashResponse{
+				SendSDBlob: true, // TODO: Improve response
 			})
 
-			sdBlobData := make([]byte, sdBlobSize)
+			sdBlobData := make([]byte, sdBlobHashRequest.BlobSize)
 			_, err := io.ReadFull(conn, sdBlobData)
 			if err != nil {
-				conn.Close()
 				return
 			}
 
-			err = reflectorServer.blobManager.Set(sdBlobHash, sdBlobData)
+			err = reflectorServer.blobManager.Set(sdBlobHashRequest.BlobHash, sdBlobData)
 
-			jsonEncoder.Encode(map[string]any{
-				"received_sd_blob": err == nil,
+			jsonEncoder.Encode(ReceivedSDBlobResponse{
+				ReceivedSDBlob: err == nil,
 			})
 			if err != nil {
-				conn.Close()
 				return
 			}
 			continue
 		}
 
-		conn.Close()
 		return
 	}
 }
