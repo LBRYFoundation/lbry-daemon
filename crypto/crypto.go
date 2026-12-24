@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"io"
 )
 
 // ErrInvalidPassword is returned when a value cannot be decrypted with the given password.
@@ -21,10 +22,7 @@ func Decrypt(password string, value string) (string, error) {
 	}
 	first := sha256.Sum256([]byte(password))
 	key := sha256.Sum256(first[:])
-	block, err := aes.NewCipher(key[:])
-	if err != nil {
-		return "", err
-	}
+	block, _ := aes.NewCipher(key[:])
 	iv, ciphertext := data[:aes.BlockSize], data[aes.BlockSize:]
 	plain := make([]byte, len(ciphertext))
 	cipher.NewCBCDecrypter(block, iv).CryptBlocks(plain, ciphertext)
@@ -58,7 +56,7 @@ func Encrypt(password string, value string, iv []byte) string {
 
 func NewIV() ([16]byte, error) {
 	var iv [16]byte
-	if _, err := rand.Read(iv[:]); err != nil {
+	if _, err := io.ReadFull(rand.Reader, iv[:]); err != nil {
 		return iv, err
 	}
 	return iv, nil
