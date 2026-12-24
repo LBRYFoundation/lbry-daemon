@@ -159,8 +159,10 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 			hasSDBlob := reflectorServer.blobManager.Has(*sdBlobHashRequest.BlobHash)
 			sendSDBlob := !hasSDBlob
 
-			neededBlobs := make([]string, 0)
+			var neededBlobs []string
 			if hasSDBlob {
+				neededBlobs = make([]string, 0)
+
 				descriptor, err = blob.ParseDescriptor(reflectorServer.blobManager.Get(*sdBlobHashRequest.BlobHash))
 				if err != nil {
 					return
