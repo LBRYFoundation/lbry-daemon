@@ -29,3 +29,9 @@ jobs:
         run: MakeAppx pack /d . /p LBRY_Daemon.appx
       - name: Build MSIX
         run: MakeAppx pack /d . /p LBRY_Daemon.msix
+      - uses: actions/upload-artifact@v7
+        with:
+          name: winget-packages.zip
+          path: |
+            ./*.appx
+            ./*.msix
