@@ -24,7 +24,7 @@ type SDBlobHashRequest struct {
 
 type SDBlobHashResponse struct {
 	SendSDBlob  *bool     `json:"send_sd_blob"`
-	NeededBlobs *[]string `json:"needed_blobs,omitempty"`
+	NeededBlobs *[]string `json:"needed_blobs"`
 }
 
 type ReceivedBlobResponse struct {

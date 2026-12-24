@@ -159,9 +159,9 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 			hasSDBlob := reflectorServer.blobManager.Has(*sdBlobHashRequest.BlobHash)
 			sendSDBlob := !hasSDBlob
 
-			var neededBlobs []string
+			var neededBlobs *[]string = nil
 			if hasSDBlob {
-				neededBlobs = make([]string, 0)
+				neededBlobs = &[]string{}
 
 				descriptor, err = blob.ParseDescriptor(reflectorServer.blobManager.Get(*sdBlobHashRequest.BlobHash))
 				if err != nil {
@@ -170,14 +170,14 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 
 				for _, blobInfo := range descriptor.ContentBlobs() {
 					if !reflectorServer.blobManager.Has(blobInfo.BlobHash) {
-						neededBlobs = append(neededBlobs, blobInfo.BlobHash)
+						*neededBlobs = append(*neededBlobs, blobInfo.BlobHash)
 					}
 				}
 			}
 
 			err = jsonEncoder.Encode(SDBlobHashResponse{
 				SendSDBlob:  &sendSDBlob,
-				NeededBlobs: &neededBlobs,
+				NeededBlobs: neededBlobs,
 			})
 			if err != nil {
 				return
