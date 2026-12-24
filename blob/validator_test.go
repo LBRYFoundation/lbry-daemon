@@ -25,6 +25,39 @@ func TestCalculateBlobHash(t *testing.T) {
 	}
 }
 
+func TestDecodeBlobHash(t *testing.T) {
+	data := []byte("some blob bytes")
+	sum := sha512.Sum384(data)
+	hash := hex.EncodeToString(sum[:])
+
+	decoded, err := DecodeBlobHash(hash)
+	if err != nil {
+		t.Fatalf("DecodeBlobHash(valid): %v", err)
+	}
+	if !bytes.Equal(decoded, sum[:]) {
+		t.Errorf("DecodeBlobHash = %x, want %x", decoded, sum)
+	}
+
+	for _, tc := range []struct {
+		name string
+		hash string
+	}{
+		{"uppercase hash", strings.ToUpper(hash)},
+		{"non-hex hash", strings.Repeat("z", 96)},
+		{"comma in hash", hash[:48] + "," + hash[49:]},
+		{"odd-length hash", hash[:95]},
+		{"short hash", hash[:94]},
+		{"long hash", hash + "00"},
+		{"empty hash", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := DecodeBlobHash(tc.hash); err == nil {
+				t.Errorf("DecodeBlobHash = %x, want an error", got)
+			}
+		})
+	}
+}
+
 func TestValidateBlobHash(t *testing.T) {
 	data := []byte("some blob bytes")
 	hashBytes := sha512.Sum384(data)
@@ -38,12 +71,13 @@ func TestValidateBlobHash(t *testing.T) {
 		want bool
 	}{
 		{"matching hash", data, hash, true},
-		{"matching uppercase hash", data, strings.ToUpper(hash), true},
+		{"matching uppercase hash", data, strings.ToUpper(hash), false},
 		{"empty blob", []byte{}, hex.EncodeToString(CalculateBlobHash([]byte{})), true},
 		{"nil blob", nil, hex.EncodeToString(CalculateBlobHash(nil)), true},
 		{"different data", []byte("other bytes"), hash, false},
 		{"different hash", data, otherHash, false},
 		{"non-hex hash of right length", data, strings.Repeat("z", 96), false},
+		{"comma in hash", data, hash[:48] + "," + hash[49:], false},
 		{"odd-length hex hash", data, hash[:95], false},
 		{"short hash", data, hash[:94], false},
 		{"long hash", data, hash + "00", false},

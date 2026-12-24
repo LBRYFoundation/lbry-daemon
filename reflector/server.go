@@ -42,6 +42,8 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 
 	clientVersion := -1
 
+	var descriptor *blob.StreamDescriptor
+
 	for {
 		var rawData json.RawMessage
 
@@ -51,7 +53,7 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 				fmt.Println("Client disconnected")
 				return
 			}
-			continue
+			return
 		}
 
 		var versionRequest VersionRequest
@@ -82,14 +84,31 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 			fmt.Println(err)
 		}
 		if clientVersion >= 0 && blobHashRequest.BlobHash != nil && blobHashRequest.BlobSize != nil {
-			if len(*blobHashRequest.BlobHash) != 96 || *blobHashRequest.BlobSize <= 0 || *blobHashRequest.BlobSize > 2097152 {
+			_, err := blob.DecodeBlobHash(*blobHashRequest.BlobHash)
+			if err != nil || *blobHashRequest.BlobSize <= 0 || *blobHashRequest.BlobSize > 2097152 {
+				return
+			}
+
+			if clientVersion >= 1 && descriptor == nil {
 				return
 			}
 
 			hasBlob := reflectorServer.blobManager.Has(*blobHashRequest.BlobHash)
 			sendBlob := !hasBlob
+			if clientVersion >= 1 {
+				listed := false
+				for _, info := range descriptor.ContentBlobs() {
+					if info.BlobHash == *blobHashRequest.BlobHash {
+						listed = true
+						break
+					}
+				}
+				if !listed {
+					sendBlob = false
+				}
+			}
 
-			err := jsonEncoder.Encode(BlobHashResponse{
+			err = jsonEncoder.Encode(BlobHashResponse{
 				SendBlob: &sendBlob,
 			})
 			if err != nil {
@@ -132,7 +151,8 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 			fmt.Println(err)
 		}
 		if clientVersion >= 1 && sdBlobHashRequest.BlobHash != nil && sdBlobHashRequest.BlobSize != nil {
-			if len(*sdBlobHashRequest.BlobHash) != 96 || *sdBlobHashRequest.BlobSize <= 0 || *sdBlobHashRequest.BlobSize > 2097152 {
+			_, err := blob.DecodeBlobHash(*sdBlobHashRequest.BlobHash)
+			if err != nil || *sdBlobHashRequest.BlobSize <= 0 || *sdBlobHashRequest.BlobSize > 2097152 {
 				return
 			}
 
@@ -141,13 +161,13 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 
 			neededBlobs := make([]string, 0)
 			if hasSDBlob {
-				descriptor, err := blob.ParseDescriptor(reflectorServer.blobManager.Get(*sdBlobHashRequest.BlobHash))
+				descriptor, err = blob.ParseDescriptor(reflectorServer.blobManager.Get(*sdBlobHashRequest.BlobHash))
 				if err != nil {
 					return
 				}
 
-				for _, blobInfo := range descriptor.Blobs {
-					if blobInfo.BlobHash != "" && !reflectorServer.blobManager.Has(blobInfo.BlobHash) {
+				for _, blobInfo := range descriptor.ContentBlobs() {
+					if !reflectorServer.blobManager.Has(blobInfo.BlobHash) {
 						neededBlobs = append(neededBlobs, blobInfo.BlobHash)
 					}
 				}
@@ -178,7 +198,7 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 					return
 				}
 
-				descriptor, err := blob.ParseDescriptor(sdBlobData)
+				descriptor, err = blob.ParseDescriptor(sdBlobData)
 				if err != nil {
 					err = jsonEncoder.Encode(ReceivedSDBlobResponse{
 						ReceivedSDBlob: false,
