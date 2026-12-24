@@ -9,12 +9,12 @@ type BlobManager interface {
 }
 
 type StreamDescriptor struct {
-	StreamName        string     `json:"stream_name"`
-	Key               string     `json:"key"` // hex-encoded AES-128 key
-	SuggestedFileName string     `json:"suggested_file_name"`
-	StreamHash        string     `json:"stream_hash"`
-	StreamType        string     `json:"stream_type"`
-	Blobs             []BlobInfo `json:"blobs"`
+	StreamName        string      `json:"stream_name"`
+	Key               string      `json:"key"` // hex-encoded AES-128 key
+	SuggestedFileName string      `json:"suggested_file_name"`
+	StreamHash        string      `json:"stream_hash"`
+	StreamType        string      `json:"stream_type"`
+	Blobs             []*BlobInfo `json:"blobs"`
 }
 
 type BlobInfo struct {

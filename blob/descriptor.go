@@ -24,8 +24,8 @@ func ParseDescriptor(data []byte) (*StreamDescriptor, error) {
 }
 
 // ContentBlobs returns only the data blobs (excludes the terminator blob with length=0).
-func (sd *StreamDescriptor) ContentBlobs() []BlobInfo {
-	var blobs []BlobInfo
+func (sd *StreamDescriptor) ContentBlobs() []*BlobInfo {
+	var blobs []*BlobInfo
 	for _, b := range sd.Blobs {
 		if b.Length > 0 && b.BlobHash != "" {
 			blobs = append(blobs, b)
@@ -64,11 +64,7 @@ func DecryptBlob(encrypted []byte, keyHex string, ivHex string) ([]byte, error) 
 		return nil, fmt.Errorf("decrypt: data length %d not aligned to block size", len(encrypted))
 	}
 
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, fmt.Errorf("decrypt: %w", err)
-	}
-
+	block, _ := aes.NewCipher(key)
 	decrypted := make([]byte, len(encrypted))
 	mode := cipher.NewCBCDecrypter(block, iv)
 	mode.CryptBlocks(decrypted, encrypted)
