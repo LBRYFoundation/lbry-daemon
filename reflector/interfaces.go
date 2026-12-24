@@ -1,29 +1,29 @@
 package reflector
 
 type VersionRequest struct {
-	Version int `json:"version"`
+	Version *int `json:"version"`
 }
 
 type VersionResponse struct {
-	Version int `json:"version"`
+	Version *int `json:"version"`
 }
 
 type BlobHashRequest struct {
-	BlobHash string `json:"blob_hash"`
-	BlobSize uint64 `json:"blob_size"`
+	BlobHash *string `json:"blob_hash"`
+	BlobSize *uint64 `json:"blob_size"`
 }
 
 type BlobHashResponse struct {
-	SendBlob bool `json:"send_blob"`
+	SendBlob *bool `json:"send_blob"`
 }
 
 type SDBlobHashRequest struct {
-	BlobHash string `json:"sd_blob_hash"`
-	BlobSize uint64 `json:"sd_blob_size"`
+	BlobHash *string `json:"sd_blob_hash"`
+	BlobSize *uint64 `json:"sd_blob_size"`
 }
 
 type SDBlobHashResponse struct {
-	SendSDBlob  bool      `json:"send_sd_blob"`
+	SendSDBlob  *bool     `json:"send_sd_blob"`
 	NeededBlobs *[]string `json:"needed_blobs,omitempty"`
 }
 

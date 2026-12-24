@@ -55,14 +55,21 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 		}
 
 		var versionRequest VersionRequest
-		isVersionRequest := json.Unmarshal(rawData, &versionRequest) != nil
+		err = json.Unmarshal(rawData, &versionRequest)
+		if err != nil {
+			fmt.Println(err)
+		}
 		if clientVersion == -1 {
-			if isVersionRequest {
-				clientVersion = versionRequest.Version
+			if versionRequest.Version != nil {
+				clientVersion = *versionRequest.Version
+				serverVersion := versionServer
 
-				_ = jsonEncoder.Encode(VersionResponse{
-					Version: versionRequest.Version,
+				err = jsonEncoder.Encode(VersionResponse{
+					Version: &serverVersion,
 				})
+				if err != nil {
+					fmt.Println(err)
+				}
 				continue
 			}
 			fmt.Println("First message should be the client version.")
@@ -70,57 +77,96 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 		}
 
 		var blobHashRequest BlobHashRequest
-		isBlobHashRequest := json.Unmarshal(rawData, &versionRequest) != nil
-		if clientVersion >= 0 && isBlobHashRequest {
-			if len(blobHashRequest.BlobHash) != 96 || blobHashRequest.BlobSize <= 0 || blobHashRequest.BlobSize > 2097152 {
+		err = json.Unmarshal(rawData, &blobHashRequest)
+		if err != nil {
+			fmt.Println(err)
+		}
+		if clientVersion >= 0 && blobHashRequest.BlobHash != nil && blobHashRequest.BlobSize != nil {
+			if len(*blobHashRequest.BlobHash) != 96 || *blobHashRequest.BlobSize <= 0 || *blobHashRequest.BlobSize > 2097152 {
 				return
 			}
 
-			jsonEncoder.Encode(BlobHashResponse{
-				SendBlob: true, // TODO: Improve response
-			})
+			hasBlob := reflectorServer.blobManager.Has(*blobHashRequest.BlobHash)
+			sendBlob := !hasBlob
 
-			blobData := make([]byte, blobHashRequest.BlobSize)
-			_, err := io.ReadFull(conn, blobData)
+			err := jsonEncoder.Encode(BlobHashResponse{
+				SendBlob: &sendBlob,
+			})
 			if err != nil {
 				return
 			}
 
-			err = reflectorServer.blobManager.Set(blobHashRequest.BlobHash, blobData)
+			if sendBlob {
+				blobData := make([]byte, *blobHashRequest.BlobSize)
+				_, err = io.ReadFull(conn, blobData)
+				if err != nil {
+					return
+				}
 
-			jsonEncoder.Encode(ReceivedBlobResponse{
-				ReceivedBlob: err == nil,
-			})
-			if err != nil {
-				return
+				err = reflectorServer.blobManager.Set(*blobHashRequest.BlobHash, blobData)
+				isReceived := err == nil
+
+				err = jsonEncoder.Encode(ReceivedBlobResponse{
+					ReceivedBlob: isReceived,
+				})
+				if err != nil {
+					return
+				}
 			}
 			continue
 		}
 
 		var sdBlobHashRequest SDBlobHashRequest
-		isSDBlobHashRequest := json.Unmarshal(rawData, &versionRequest) != nil
-		if clientVersion >= 1 && isSDBlobHashRequest {
-			if len(sdBlobHashRequest.BlobHash) != 96 || sdBlobHashRequest.BlobSize <= 0 || sdBlobHashRequest.BlobSize > 2097152 {
+		err = json.Unmarshal(rawData, &sdBlobHashRequest)
+		if err != nil {
+			fmt.Println(err)
+		}
+		if clientVersion >= 1 && sdBlobHashRequest.BlobHash != nil && sdBlobHashRequest.BlobSize != nil {
+			if len(*sdBlobHashRequest.BlobHash) != 96 || *sdBlobHashRequest.BlobSize <= 0 || *sdBlobHashRequest.BlobSize > 2097152 {
 				return
 			}
 
-			jsonEncoder.Encode(SDBlobHashResponse{
-				SendSDBlob: true, // TODO: Improve response
-			})
+			hasSDBlob := reflectorServer.blobManager.Has(*sdBlobHashRequest.BlobHash)
+			sendSDBlob := !hasSDBlob
 
-			sdBlobData := make([]byte, sdBlobHashRequest.BlobSize)
-			_, err := io.ReadFull(conn, sdBlobData)
+			neededBlobs := make([]string, 0)
+			if hasSDBlob {
+				descriptor, err := blob.ParseDescriptor(reflectorServer.blobManager.Get(*sdBlobHashRequest.BlobHash))
+				if err != nil {
+					return
+				}
+
+				for _, blobInfo := range descriptor.Blobs {
+					if blobInfo.BlobHash != "" && !reflectorServer.blobManager.Has(blobInfo.BlobHash) {
+						neededBlobs = append(neededBlobs, blobInfo.BlobHash)
+					}
+				}
+			}
+
+			err = jsonEncoder.Encode(SDBlobHashResponse{
+				SendSDBlob:  &sendSDBlob,
+				NeededBlobs: &neededBlobs,
+			})
 			if err != nil {
 				return
 			}
 
-			err = reflectorServer.blobManager.Set(sdBlobHashRequest.BlobHash, sdBlobData)
+			if sendSDBlob {
+				sdBlobData := make([]byte, *sdBlobHashRequest.BlobSize)
+				_, err = io.ReadFull(conn, sdBlobData)
+				if err != nil {
+					return
+				}
 
-			jsonEncoder.Encode(ReceivedSDBlobResponse{
-				ReceivedSDBlob: err == nil,
-			})
-			if err != nil {
-				return
+				err = reflectorServer.blobManager.Set(*sdBlobHashRequest.BlobHash, sdBlobData)
+				isReceived := err == nil
+
+				err = jsonEncoder.Encode(ReceivedSDBlobResponse{
+					ReceivedSDBlob: isReceived,
+				})
+				if err != nil {
+					return
+				}
 			}
 			continue
 		}
