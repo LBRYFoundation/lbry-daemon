@@ -1,8 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/2010/manifest">
+    <Identity
+        Name="LBRY.Daemon"
+        Publisher="CN=LBRY Foundation"
+        Version="1.0.0.0" />
+    <Prerequisites>
+        <OSMinVersion>6.2</OSMinVersion>
+        <OSMaxVersionTested>10.0.26100</OSMaxVersionTested>
+    </Prerequisites>
     <Properties>
+        <Description>The LBRY Daemon.</Description>
         <DisplayName>LBRY Daemon</DisplayName>
         <PublisherDisplayName>LBRY Foundation</PublisherDisplayName>
-        <Description>The LBRY Daemon.</Description>
+        <Logo>Assets\LBRYDaemon.png</Logo>
     </Properties>
+    <Resources>
+        <Resource Language="en-us" />
+    </Resources>
 </Package>
