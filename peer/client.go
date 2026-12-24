@@ -41,11 +41,13 @@ func DownloadBlob(ip net.IP, tcpPort int, blobHash string) ([]byte, error) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(DownloadTimeout))
 
+	blobDataPaymentRate := 0.0
+
 	// Send request
 	req := BlobRequest{
-		RequestedBlobs: []string{blobHash},
-		BlobPayRate:    0.0,
-		RequestedBlob:  blobHash,
+		RequestedBlobs:      &[]string{blobHash},
+		BlobDataPaymentRate: &blobDataPaymentRate,
+		RequestedBlob:       &blobHash,
 	}
 	reqBytes, _ := json.Marshal(req)
 	if _, err := conn.Write(reqBytes); err != nil {
