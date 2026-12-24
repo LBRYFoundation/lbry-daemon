@@ -364,8 +364,27 @@ func TestReflectorRejectsInvalidHashFormat(t *testing.T) {
 	}
 }
 
+func TestReflectorLegacyVersionZeroUploadsBlobWithoutSD(t *testing.T) {
+	manager := blob.NewMemoryBlobManager()
+	data := []byte("legacy content blob")
+	hash := testHash(data)
+	p := newTestPeer(t, manager)
+	p.writeJSON(map[string]any{"version": 0})
+	if response := p.readJSON(); response["version"] != float64(1) {
+		t.Fatalf("handshake response = %v, want version 1", response)
+	}
+
+	p.writeJSON(contentRequest(hash, len(data)))
+	requireBool(t, p.readJSON(), "send_blob", true)
+	p.writeRaw(data)
+	requireBool(t, p.readJSON(), "received_blob", true)
+	if !manager.Has(hash) || !reflect.DeepEqual(manager.Get(hash), data) {
+		t.Fatal("the legacy content blob was not stored")
+	}
+}
+
 func TestReflectorClosesOnMalformedJSON(t *testing.T) {
 	p := newTestPeer(t, blob.NewMemoryBlobManager())
-	p.writeRaw([]byte(`{"version":`))
+	p.writeRaw([]byte(`{not json}`))
 	p.expectClosed()
 }
