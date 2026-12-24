@@ -71,9 +71,31 @@ func Open(env Environment) (Configuration, error) {
 	return Configuration{s: s}, s.load()
 }
 
+// parentIsNotDirectory tells whether an apparent missing file is really under a path component that
+// exists but is not a directory (Windows reports that as not existing).
+func parentIsNotDirectory(path string) bool {
+	for dir := filepath.Dir(path); ; {
+		info, err := os.Stat(dir)
+		if err == nil {
+			return !info.IsDir()
+		}
+		if !os.IsNotExist(err) {
+			return false
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
+}
+
 func (s *Store) load() error {
 	data, err := os.ReadFile(s.path)
 	if os.IsNotExist(err) {
+		if parentIsNotDirectory(s.path) {
+			return fmt.Errorf("reading %s: %w", s.path, err)
+		}
 		return nil
 	}
 	if err != nil {

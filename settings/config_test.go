@@ -10,16 +10,32 @@ import (
 	"testing"
 )
 
+// setTestEnv clears the directory-related variables and sets the given ones for one test.
+func setTestEnv(t *testing.T, vars map[string]string) {
+	t.Helper()
+	for _, key := range []string{
+		"APPDATA",
+		"LOCALAPPDATA",
+		"XDG_DATA_HOME",
+		"XDG_CONFIG_HOME",
+		"XDG_DOWNLOAD_DIR",
+		"LBRY_DATA_DIR",
+		"LBRY_WALLET_DIR",
+		"LBRY_DOWNLOAD_DIR",
+	} {
+		t.Setenv(key, vars[key])
+	}
+}
+
 // testEnv is a Linux environment whose data directory is a fresh temp dir.
 func testEnv(t *testing.T) (Environment, string) {
 	t.Helper()
 	dataDir := t.TempDir()
 	home := t.TempDir()
-	vars := map[string]string{"LBRY_DATA_DIR": dataDir}
+	setTestEnv(t, map[string]string{"LBRY_DATA_DIR": dataDir})
 	return Environment{
 		goos:     "linux",
 		home:     home,
-		getenv:   func(k string) string { return vars[k] },
 		exists:   func(string) bool { return false },
 		readFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
 	}, dataDir
@@ -83,7 +99,6 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestEveryDefaultSurvivesItsOwnValidation(t *testing.T) {
-	env, _ := testEnv(t)
 	for i := range definitions {
 		d := &definitions[i]
 		if d.kind == kindPath {
@@ -93,7 +108,6 @@ func TestEveryDefaultSurvivesItsOwnValidation(t *testing.T) {
 			t.Errorf("default of %s is rejected: %v", d.name, err)
 		}
 	}
-	_ = env
 }
 
 // persistedForm is what the default would look like after a round trip through the settings file.
@@ -327,8 +341,7 @@ func TestFailedWriteIsUndone(t *testing.T) {
 	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	vars := map[string]string{"LBRY_DATA_DIR": filepath.Join(blocker, "data")}
-	env.getenv = func(k string) string { return vars[k] }
+	t.Setenv("LBRY_DATA_DIR", filepath.Join(blocker, "data"))
 	// Reading the settings file fails too (its parent isn't a directory); the daemon still gets a
 	// usable Configuration with the defaults.
 	c, openErr := Open(env)
@@ -403,7 +416,7 @@ func TestGetUnknown(t *testing.T) {
 }
 
 func TestDefaultDirectories(t *testing.T) {
-	fake := func(goos, home string, vars map[string]string, existing ...string) Environment {
+	fake := func(goos, home string, existing ...string) Environment {
 		has := map[string]bool{}
 		for _, p := range existing {
 			has[p] = true
@@ -411,7 +424,6 @@ func TestDefaultDirectories(t *testing.T) {
 		return Environment{
 			goos:     goos,
 			home:     home,
-			getenv:   func(k string) string { return vars[k] },
 			exists:   func(p string) bool { return has[p] },
 			readFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
 		}
@@ -419,7 +431,8 @@ func TestDefaultDirectories(t *testing.T) {
 	join := filepath.Join
 
 	t.Run("linux, new install", func(t *testing.T) {
-		data, wallet, dl := defaultDirs(fake("linux", "/home/u", nil))
+		setTestEnv(t, nil)
+		data, wallet, dl := defaultDirs(fake("linux", "/home/u"))
 		if data != join("/home/u", ".local", "share", "lbry", "lbrynet") ||
 			wallet != join("/home/u", ".local", "share", "lbry", "lbryum") ||
 			dl != join("/home/u", "Downloads") {
@@ -427,19 +440,22 @@ func TestDefaultDirectories(t *testing.T) {
 		}
 	})
 	t.Run("linux honours XDG_DATA_HOME", func(t *testing.T) {
-		data, _, _ := defaultDirs(fake("linux", "/home/u", map[string]string{"XDG_DATA_HOME": "/xdg"}))
+		setTestEnv(t, map[string]string{"XDG_DATA_HOME": "/xdg"})
+		data, _, _ := defaultDirs(fake("linux", "/home/u"))
 		if data != join("/xdg", "lbry", "lbrynet") {
 			t.Errorf("got %s", data)
 		}
 	})
 	t.Run("linux, existing ~/.lbrynet keeps being used", func(t *testing.T) {
-		data, wallet, _ := defaultDirs(fake("linux", "/home/u", nil, join("/home/u", ".lbrynet")))
+		setTestEnv(t, nil)
+		data, wallet, _ := defaultDirs(fake("linux", "/home/u", join("/home/u", ".lbrynet")))
 		if data != join("/home/u", ".lbrynet") || wallet != join("/home/u", ".lbryum") {
 			t.Errorf("got %s, %s", data, wallet)
 		}
 	})
 	t.Run("linux reads the XDG download dir", func(t *testing.T) {
-		env := fake("linux", "/home/u", nil)
+		setTestEnv(t, nil)
+		env := fake("linux", "/home/u")
 		env.readFile = func(string) ([]byte, error) {
 			return []byte("XDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DOWNLOAD_DIR=\"$HOME/Got\"\n"), nil
 		}
@@ -448,28 +464,32 @@ func TestDefaultDirectories(t *testing.T) {
 		}
 	})
 	t.Run("windows, new install", func(t *testing.T) {
-		data, wallet, _ := defaultDirs(fake("windows", `C:\Users\u`, map[string]string{"APPDATA": `C:\R`, "LOCALAPPDATA": `C:\L`}))
+		setTestEnv(t, map[string]string{"APPDATA": `C:\R`, "LOCALAPPDATA": `C:\L`})
+		data, wallet, _ := defaultDirs(fake("windows", `C:\Users\u`))
 		if data != join(`C:\L`, "lbry", "lbrynet") || wallet != join(`C:\L`, "lbry", "lbryum") {
 			t.Errorf("got %s, %s", data, wallet)
 		}
 	})
 	t.Run("windows, existing roaming folder", func(t *testing.T) {
-		data, _, _ := defaultDirs(fake("windows", `C:\Users\u`, map[string]string{"APPDATA": `C:\R`}, join(`C:\R`, "lbrynet")))
+		setTestEnv(t, map[string]string{"APPDATA": `C:\R`})
+		data, _, _ := defaultDirs(fake("windows", `C:\Users\u`, join(`C:\R`, "lbrynet")))
 		if data != join(`C:\R`, "lbrynet") {
 			t.Errorf("got %s", data)
 		}
 	})
 	t.Run("macOS", func(t *testing.T) {
-		data, wallet, dl := defaultDirs(fake("darwin", "/Users/u", nil))
+		setTestEnv(t, nil)
+		data, wallet, dl := defaultDirs(fake("darwin", "/Users/u"))
 		if data != join("/Users/u", "Library", "Application Support", "LBRY") ||
 			wallet != join("/Users/u", ".lbryum") || dl != join("/Users/u", "Downloads") {
 			t.Errorf("got %s, %s, %s", data, wallet, dl)
 		}
 	})
 	t.Run("environment variables override", func(t *testing.T) {
-		data, wallet, dl := defaultDirs(fake("linux", "/home/u", map[string]string{
+		setTestEnv(t, map[string]string{
 			"LBRY_DATA_DIR": "/d", "LBRY_WALLET_DIR": "/w", "LBRY_DOWNLOAD_DIR": "/dl",
-		}))
+		})
+		data, wallet, dl := defaultDirs(fake("linux", "/home/u"))
 		if data != "/d" || wallet != "/w" || dl != "/dl" {
 			t.Errorf("got %s, %s, %s", data, wallet, dl)
 		}
@@ -477,9 +497,8 @@ func TestDefaultDirectories(t *testing.T) {
 }
 
 func TestPathSettingsExpandHomeAndVariables(t *testing.T) {
-	env, _ := testEnv(t)
-	vars := map[string]string{"LBRY_DATA_DIR": env.getenv("LBRY_DATA_DIR"), "DRIVE": "/mnt/big"}
-	env.getenv = func(k string) string { return vars[k] }
+	env, dataDir := testEnv(t)
+	t.Setenv("DRIVE", "/mnt/big")
 	c := openOK(t, env)
 
 	if _, err := c.Set("download_dir", "~/dl"); err != nil {
@@ -495,7 +514,7 @@ func TestPathSettingsExpandHomeAndVariables(t *testing.T) {
 		t.Errorf("$VAR not expanded: %v", got)
 	}
 	// What is stored is what the user typed, so it can be edited and moved between machines.
-	if got := readFile(t, vars["LBRY_DATA_DIR"])["download_dir"]; got != "$DRIVE/dl" {
+	if got := readFile(t, dataDir)["download_dir"]; got != "$DRIVE/dl" {
 		t.Errorf("file has %v", got)
 	}
 }

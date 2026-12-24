@@ -7,11 +7,11 @@ import (
 	"strings"
 )
 
-// environment is everything the default directories depend on, so tests can supply a fake one.
+// Environment is the platform, home directory and filesystem the default directories depend on,
+// so tests can supply a fake one. Process environment variables are read with os.Getenv.
 type Environment struct {
 	goos     string
 	home     string
-	getenv   func(string) string
 	exists   func(path string) bool
 	readFile func(path string) ([]byte, error)
 }
@@ -19,9 +19,8 @@ type Environment struct {
 func realEnvironment(goos string) Environment {
 	home, _ := os.UserHomeDir()
 	return Environment{
-		goos:   goos,
-		home:   home,
-		getenv: os.Getenv,
+		goos: goos,
+		home: home,
 		exists: func(p string) bool {
 			_, err := os.Stat(p)
 			return err == nil
@@ -39,8 +38,8 @@ var xdgDownload = regexp.MustCompile(`(?m)^XDG_DOWNLOAD_DIR=(.+)$`)
 func defaultDirs(env Environment) (dataDir, walletDir, downloadDir string) {
 	switch env.goos {
 	case "windows":
-		appData := env.getenv("APPDATA")
-		localAppData := env.getenv("LOCALAPPDATA")
+		appData := os.Getenv("APPDATA")
+		localAppData := os.Getenv("LOCALAPPDATA")
 		if localAppData == "" {
 			localAppData = appData
 		}
@@ -62,7 +61,7 @@ func defaultDirs(env Environment) (dataDir, walletDir, downloadDir string) {
 		if env.exists(oldData) || env.exists(oldWallet) {
 			dataDir, walletDir = oldData, oldWallet
 		} else {
-			share := env.getenv("XDG_DATA_HOME")
+			share := os.Getenv("XDG_DATA_HOME")
 			if share == "" {
 				share = filepath.Join(env.home, ".local", "share")
 			}
@@ -71,20 +70,20 @@ func defaultDirs(env Environment) (dataDir, walletDir, downloadDir string) {
 		}
 	}
 
-	if v := env.getenv("LBRY_DATA_DIR"); v != "" {
+	if v := os.Getenv("LBRY_DATA_DIR"); v != "" {
 		dataDir = v
 	}
-	if v := env.getenv("LBRY_WALLET_DIR"); v != "" {
+	if v := os.Getenv("LBRY_WALLET_DIR"); v != "" {
 		walletDir = v
 	}
-	if v := env.getenv("LBRY_DOWNLOAD_DIR"); v != "" {
+	if v := os.Getenv("LBRY_DOWNLOAD_DIR"); v != "" {
 		downloadDir = v
 	}
 	return dataDir, walletDir, downloadDir
 }
 
 func linuxDownloadDir(env Environment) string {
-	configHome := env.getenv("XDG_CONFIG_HOME")
+	configHome := os.Getenv("XDG_CONFIG_HOME")
 	if configHome == "" {
 		configHome = filepath.Join(env.home, ".config")
 	}
@@ -92,10 +91,10 @@ func linuxDownloadDir(env Environment) string {
 		if m := xdgDownload.FindSubmatch(data); m != nil {
 			dir := strings.Trim(strings.TrimSpace(string(m[1])), `"`)
 			if dir != "" {
-				return strings.ReplaceAll(dir, "$HOME", env.home)
+				return filepath.FromSlash(strings.ReplaceAll(dir, "$HOME", env.home))
 			}
 		}
-	} else if v := env.getenv("XDG_DOWNLOAD_DIR"); v != "" {
+	} else if v := os.Getenv("XDG_DOWNLOAD_DIR"); v != "" {
 		return v
 	}
 	return filepath.Join(env.home, "Downloads")
@@ -103,7 +102,7 @@ func linuxDownloadDir(env Environment) string {
 
 // expandPath resolves ~ and $VARS in a path setting, like the SDK does when it reads one.
 func expandPath(env Environment, p string) string {
-	p = os.Expand(p, env.getenv)
+	p = os.Expand(p, os.Getenv)
 	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
 		p = filepath.Join(env.home, p[1:])
 	}
