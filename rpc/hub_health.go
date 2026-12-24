@@ -1,7 +1,9 @@
 package rpc
 
-import "sync"
-import "time"
+import (
+	"sync"
+	"time"
+)
 
 // HubFailureMemory is how long an address that failed is tried last. A variable so that tests can shorten it.
 var HubFailureMemory = 5 * time.Minute

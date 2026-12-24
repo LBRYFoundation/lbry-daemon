@@ -1,8 +1,10 @@
 package wallet
 
-import "encoding/binary"
-import "encoding/hex"
-import "errors"
+import (
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+)
 
 // Script opcodes of LBRY claim outputs (lbry-sdk lbry/wallet/script.py).
 const (

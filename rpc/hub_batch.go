@@ -1,15 +1,16 @@
 package rpc
 
-import "bufio"
-import "context"
-import "encoding/json"
-import "errors"
-import "fmt"
-import "net"
-import "strconv"
-import "time"
-
-import "lbry/daemon/wallet"
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"lbry/daemon/wallet"
+	"net"
+	"strconv"
+	"time"
+)
 
 // hubBatchPerRequest is added to the reply deadline for every request in a batch, since the hub answers
 // them one after the other.

@@ -2,9 +2,10 @@ package rpc
 
 import (
 	"encoding/json"
-	"google.golang.org/protobuf/encoding/protowire"
 	"reflect"
 	"testing"
+
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
 func mustQuery(t *testing.T, params any) *claimSearchQuery {
