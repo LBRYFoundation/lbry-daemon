@@ -103,6 +103,16 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 					return
 				}
 
+				if !blob.ValidateBlobHash(blobData, *blobHashRequest.BlobHash) {
+					err = jsonEncoder.Encode(ReceivedBlobResponse{
+						ReceivedBlob: false,
+					})
+					if err != nil {
+						return
+					}
+					return
+				}
+
 				err = reflectorServer.blobManager.Set(*blobHashRequest.BlobHash, blobData)
 				isReceived := err == nil
 
@@ -158,8 +168,29 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 					return
 				}
 
+				if !blob.ValidateBlobHash(sdBlobData, *sdBlobHashRequest.BlobHash) {
+					err = jsonEncoder.Encode(ReceivedSDBlobResponse{
+						ReceivedSDBlob: false,
+					})
+					if err != nil {
+						return
+					}
+					return
+				}
+
+				descriptor, err := blob.ParseDescriptor(sdBlobData)
+				if err != nil {
+					err = jsonEncoder.Encode(ReceivedSDBlobResponse{
+						ReceivedSDBlob: false,
+					})
+					if err != nil {
+						return
+					}
+					return
+				}
+
 				err = reflectorServer.blobManager.Set(*sdBlobHashRequest.BlobHash, sdBlobData)
-				isReceived := err == nil
+				isReceived := descriptor != nil && err == nil
 
 				err = jsonEncoder.Encode(ReceivedSDBlobResponse{
 					ReceivedSDBlob: isReceived,
