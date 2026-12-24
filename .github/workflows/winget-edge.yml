@@ -9,6 +9,22 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Add Windows SDK to PATH environment variable
+        run: |
+          $SdkRoot = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+          $SdkVersions = @(
+            Get-ChildItem -Path $SdkRoot -Directory |
+              Where-Object {
+                $_.Name -match '^10\.' -and
+                (Test-Path (Join-Path $_.FullName 'x64\makeappx.exe'))
+              } |
+              Sort-Object { [version]$_.Name } -Descending
+          )
+          if ($SdkVersions.Count -eq 0) {
+            throw "Windows SDK not found"
+          }
+          $SdkBin = Join-Path $SdkVersions[0].FullName 'x64'
+          $SdkBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - name: Build AppX
         run: MakeAppx pack /d . /p LBRY_Daemon.appx
       - name: Build MSIX
