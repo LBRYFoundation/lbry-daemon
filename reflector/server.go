@@ -83,19 +83,19 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 		if err != nil {
 			fmt.Println(err)
 		}
-		if clientVersion >= 0 && blobHashRequest.BlobHash != nil && blobHashRequest.BlobSize != nil {
+		if clientVersion >= versionClientLegacy && blobHashRequest.BlobHash != nil && blobHashRequest.BlobSize != nil {
 			_, err := blob.DecodeBlobHash(*blobHashRequest.BlobHash)
 			if err != nil || *blobHashRequest.BlobSize <= 0 || *blobHashRequest.BlobSize > 2097152 {
 				return
 			}
 
-			if clientVersion >= 1 && descriptor == nil {
+			if clientVersion >= versionClient && descriptor == nil {
 				return
 			}
 
 			hasBlob := reflectorServer.blobManager.Has(*blobHashRequest.BlobHash)
 			sendBlob := !hasBlob
-			if clientVersion >= 1 {
+			if clientVersion >= versionClient {
 				listed := false
 				for _, info := range descriptor.ContentBlobs() {
 					if info.BlobHash == *blobHashRequest.BlobHash {
@@ -150,7 +150,7 @@ func (reflectorServer ReflectorServer) handleConnection(conn net.Conn) {
 		if err != nil {
 			fmt.Println(err)
 		}
-		if clientVersion >= 1 && sdBlobHashRequest.BlobHash != nil && sdBlobHashRequest.BlobSize != nil {
+		if clientVersion >= versionClient && sdBlobHashRequest.BlobHash != nil && sdBlobHashRequest.BlobSize != nil {
 			_, err := blob.DecodeBlobHash(*sdBlobHashRequest.BlobHash)
 			if err != nil || *sdBlobHashRequest.BlobSize <= 0 || *sdBlobHashRequest.BlobSize > 2097152 {
 				return
