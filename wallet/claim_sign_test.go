@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"slices"
 	"testing"
+
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
 // A claim on the chain signed by a channel: the transaction 74fa7680…fe02 (output 0) and the public key of the
@@ -97,4 +99,80 @@ func TestNewClaimOutputSignsOnceTheInputIsKnown(t *testing.T) {
 	if _, err := NewClaimOutput(ClaimSpec{Amount: 5, Name: "a", Value: append([]byte{1}, value[1:]...), Address: address, Channel: &SigningChannel{channelID, key}}); err == nil {
 		t.Error("a value that is already signed was signed again")
 	}
+}
+
+func TestStreamClaimValueLaysOutAsTheChainDoes(t *testing.T) {
+	_, _, data, _ := realSignedClaim(t)
+	real, err := readFields(data[85:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	byNumber := map[uint64][]field{}
+	for _, f := range real {
+		byNumber[uint64(f.number)] = append(byNumber[uint64(f.number)], f)
+	}
+	realStream, _ := readFields(byNumber[1][0].value)
+	realSource, _ := readFields(realStream[0].value)
+	part := func(n int) []byte { return realSource[n].value }
+	var size uint64
+	for _, f := range realSource {
+		if f.number == 3 {
+			size, _ = protowireVarint(f.raw)
+		}
+	}
+	var release int64
+	for _, f := range realStream {
+		if f.number == 5 {
+			r, _ := protowireVarint(f.raw)
+			release = int64(r)
+		}
+	}
+	value, err := StreamClaimValue(StreamDetails{
+		Title: "Skooksmaxxing", Description: "this ain't the malt shop ",
+		Tags:         []string{"gaming", "funny", "skooks", "looksmaxxing", "memes", "c:scheduled:hide"},
+		ThumbnailURL: string(byNumber[10][0].value[2:]), English: true, ReleaseTime: release,
+		Source: StreamSource{FileHash: part(0), Name: string(part(1)), Size: size, MediaType: string(part(3)), SDHash: part(4)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine, _ := readFields(value[1:])
+	for _, number := range []uint64{8, 9, 10, 11, 12} {
+		var want, got []byte
+		for _, f := range byNumber[number] {
+			want = append(want, f.raw...)
+		}
+		for _, f := range mine {
+			if uint64(f.number) == number {
+				got = append(got, f.raw...)
+			}
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("field %d: %x, the chain has %x", number, got, want)
+		}
+	}
+	myStream, _ := readFields(mine[0].value)
+	mySource := myStream[0].raw
+	if !bytes.Equal(mySource, realStream[0].raw) {
+		t.Errorf("the source is\n%x\nthe chain has\n%x", mySource, realStream[0].raw)
+	}
+	if got, want := myStream[len(myStream)-1].raw, realStream[1].raw; !bytes.Equal(got, want) {
+		t.Errorf("release time %x, the chain has %x", got, want)
+	}
+}
+
+func TestStreamClaimValueRefusesWhatIsIncomplete(t *testing.T) {
+	if _, err := StreamClaimValue(StreamDetails{}); err == nil {
+		t.Error("no descriptor")
+	}
+	if _, err := StreamClaimValue(StreamDetails{Source: StreamSource{SDHash: make([]byte, 48), FileHash: []byte{1}}}); err == nil {
+		t.Error("a short file hash")
+	}
+}
+
+// protowireVarint reads the value of a varint field written with its tag.
+func protowireVarint(raw []byte) (uint64, int) {
+	_, _, n := protowire.ConsumeTag(raw)
+	value, m := protowire.ConsumeVarint(raw[n:])
+	return value, n + m
 }
