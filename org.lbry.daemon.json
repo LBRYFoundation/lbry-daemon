@@ -37,18 +37,32 @@
           "type": "file"
         },
         {
-          "dest": "vendor/golang.org/x/crypto",
-          "sha256": "ecf4030c1c6b55b897826b95f01d7416cf2785b4675b0f9ac218ddf754a03abb",
+          "dest": "vendor/github.com/decred/dcrd/dcrec/secp256k1/v4",
+          "sha256": "00ff35756d77aff4be22487a4b35819ff235371745b30475264ea8dcb04c37ca",
+          "strip-components": 6,
+          "type": "archive",
+          "url": "https://proxy.golang.org/github.com/decred/dcrd/dcrec/secp256k1/v4/@v/v4.4.1.zip"
+        },
+        {
+          "dest": "vendor/github.com/jackpal/bencode-go",
+          "sha256": "9255c4630bd0a431425bd34585e826f3156bc786d52d9bfadf4e8225b279e8cd",
           "strip-components": 3,
           "type": "archive",
-          "url": "https://proxy.golang.org/golang.org/x/crypto/@v/v0.54.0.zip"
+          "url": "https://proxy.golang.org/github.com/jackpal/bencode-go/@v/v1.2.5.zip"
+        },
+        {
+          "dest": "vendor/golang.org/x/crypto",
+          "sha256": "0dc2d6be83f19bd73f4a9e241b61eefcb4d5064dcfe3553ebf336af17a34d1c3",
+          "strip-components": 3,
+          "type": "archive",
+          "url": "https://proxy.golang.org/golang.org/x/crypto/@v/v0.62.0.zip"
         },
         {
           "dest": "vendor/google.golang.org/protobuf",
-          "sha256": "14983d36c56a814ed91b6d652f2b8f895baba1b84eb43b28a0b132c8637cd274",
+          "sha256": "68f8a3174aff42950fd9bd02c11b45c6986eb8060508d124d1c3dd6bf86b9be6",
           "strip-components": 2,
           "type": "archive",
-          "url": "https://proxy.golang.org/google.golang.org/protobuf/@v/v1.36.11.zip"
+          "url": "https://proxy.golang.org/google.golang.org/protobuf/@v/v1.36.12.zip"
         }
       ]
     }
