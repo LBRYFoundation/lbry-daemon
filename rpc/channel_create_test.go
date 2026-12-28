@@ -125,6 +125,13 @@ func TestChannelCreate(t *testing.T) {
 // A wallet with 10 LBC and a channel of 2 whose value is a real channel claim.
 func walletWithChannel(t *testing.T, dir string) (*historyHub, *RPCServer, string) {
 	t.Helper()
+	hub, server, id, _ := walletWithChannelKey(t, dir)
+	return hub, server, id
+}
+
+// walletWithChannelKey is the same, and also returns the key of the channel, which the wallet does not have.
+func walletWithChannelKey(t *testing.T, dir string) (*historyHub, *RPCServer, string, *wallet.ChannelKey) {
+	t.Helper()
 	hub := fundedHub(t)
 	key, err := wallet.NewChannelKey()
 	if err != nil {
@@ -142,7 +149,7 @@ func walletWithChannel(t *testing.T, dir string) (*historyHub, *RPCServer, strin
 	if len(channels) != 1 {
 		t.Fatalf("channels %v", channels)
 	}
-	return hub, server, channels[0].(map[string]any)["claim_id"].(string)
+	return hub, server, channels[0].(map[string]any)["claim_id"].(string), key
 }
 
 func TestChannelUpdate(t *testing.T) {
