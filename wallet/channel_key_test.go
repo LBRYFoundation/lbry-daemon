@@ -139,31 +139,31 @@ func TestChannelPrivateKeyRejectsACertificateOfAnotherKey(t *testing.T) {
 
 // BIP32 test vector 1: the child 1 of m/0H, which is what a non-hardened private derivation has to give.
 func TestExtendedPrivateKeyChildMatchesBIP32(t *testing.T) {
-	parent, err := parseExtendedPrivateKey("xprv9uHRZZhk6KAJC1avXpDAp4MDc3sQKNxDiPvvkX8Br5ngLNv1TxvUxt4cV1rGL5hj6KCesnDYUhd7oWgT11eZG7XnxHrnYeSvkzY7d2bhkJ7")
+	parent, err := ParseExtendedPrivateKey("xprv9uHRZZhk6KAJC1avXpDAp4MDc3sQKNxDiPvvkX8Br5ngLNv1TxvUxt4cV1rGL5hj6KCesnDYUhd7oWgT11eZG7XnxHrnYeSvkzY7d2bhkJ7")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := parseExtendedPrivateKey("xprv9wTYmMFdV23N2TdNG573QoEsfRrWKQgWeibmLntzniatZvR9BmLnvSxqu53Kw1UmYPxLgboyZQaXwTCg8MSY3H2EU4pWcQDnRnrVA1xe8fs")
+	want, err := ParseExtendedPrivateKey("xprv9wTYmMFdV23N2TdNG573QoEsfRrWKQgWeibmLntzniatZvR9BmLnvSxqu53Kw1UmYPxLgboyZQaXwTCg8MSY3H2EU4pWcQDnRnrVA1xe8fs")
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := parent.child(1)
+	child, err := parent.Child(1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !child.key.Key.Equals(&want.key.Key) || hex.EncodeToString(child.chainCode) != hex.EncodeToString(want.chainCode) {
+	if !child.key.Key.Equals(&want.key.Key) || child.chainCode != want.chainCode {
 		t.Fatal("child 1 of m/0H differs from the BIP32 vector")
 	}
 }
 
 func TestChannelPrivateKeyDerivesTheAccountsChannelKeys(t *testing.T) {
 	const master = "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
-	root, err := parseExtendedPrivateKey(master)
+	root, err := ParseExtendedPrivateKey(master)
 	if err != nil {
 		t.Fatal(err)
 	}
-	channels, _ := root.child(channelChain)
-	third, _ := channels.child(3)
+	channels, _ := root.Child(channelChain)
+	third, _ := channels.Child(3)
 	publicKey := third.key.PubKey().SerializeCompressed()
 
 	found, err := (&Account{PrivateKey: master}).ChannelPrivateKey(publicKey)

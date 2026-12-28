@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -25,6 +26,9 @@ type historyHub struct {
 	txs     map[string]string
 	times   map[int]float64
 	next    int
+
+	broadcasts []string // transactions sent, as the raw hex
+	reject     string   // when set, the answer to a broadcast is this error
 }
 
 func (hub *historyHub) CallMany(requests []wallet.HubRequest) ([]wallet.HubResponse, error) {
@@ -49,6 +53,20 @@ func (hub *historyHub) CallMany(requests []wallet.HubRequest) ([]wallet.HubRespo
 			out[i].Result = map[string]any{"block_height": 100.0, "timestamp": 1.0}
 		case "blockchain.block.get_header":
 			out[i].Result = map[string]any{"timestamp": hub.times[request.Params.([]any)[0].(int)]}
+		case "blockchain.transaction.broadcast":
+			if hub.reject != "" {
+				out[i].Err = errors.New(hub.reject)
+				break
+			}
+			raw := request.Params.([]any)[0].(string)
+			hub.broadcasts = append(hub.broadcasts, raw)
+			data, _ := hex.DecodeString(raw)
+			first := sha256.Sum256(data)
+			sum := sha256.Sum256(first[:])
+			for a, b := 0, len(sum)-1; a < b; a, b = a+1, b-1 {
+				sum[a], sum[b] = sum[b], sum[a]
+			}
+			out[i].Result = hex.EncodeToString(sum[:])
 		default:
 			out[i].Err = errors.New("unexpected " + request.Method)
 		}

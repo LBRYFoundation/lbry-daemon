@@ -43,6 +43,23 @@ type Ledger struct {
 	Txos       []*Txo        // newest first
 	Txs        []*Tx         // newest first
 	Timestamps map[int]int64 // block height -> unix time
+
+	// Paths says which key of which account an address is, by its public key hash, and FirstUnused the index of the
+	// first address of each chain of each account that has no history, which is where change and receipts go.
+	Paths       map[string]KeyPath
+	FirstUnused map[unusedKey]uint32
+}
+
+// KeyPath is where an address is in an account: the chain (receiving or change) and the index on it.
+type KeyPath struct {
+	Account *Account
+	Chain   uint32
+	Index   uint32
+}
+
+type unusedKey struct {
+	accountID string
+	chain     uint32
 }
 
 // Confirmations of something at a height: 0 while it is not in a block.
@@ -64,9 +81,10 @@ type historyEntry struct {
 // public keys, so it works on a locked wallet, and a hub failure is an error, never a shorter history.
 func LoadLedger(hub Hub, accounts []*Account) (*Ledger, error) {
 	type scan struct {
-		hashes  [][]byte
-		entries []historyEntry
-		err     error
+		hashes      [][]byte
+		entries     []historyEntry
+		firstUnused int
+		err         error
 	}
 	scans := make([]scan, len(accounts)*2)
 	var wg sync.WaitGroup
@@ -75,7 +93,7 @@ func LoadLedger(hub Hub, accounts []*Account) (*Ledger, error) {
 			wg.Add(1)
 			go func(slot int, account *Account, chain uint32) {
 				defer wg.Done()
-				scans[slot].hashes, scans[slot].entries, scans[slot].err = scanHistory(hub, account, chain)
+				scans[slot].hashes, scans[slot].entries, scans[slot].firstUnused, scans[slot].err = scanHistory(hub, account, chain)
 			}(i*2+int(chain), accounts[i], chain)
 		}
 	}
@@ -101,7 +119,14 @@ func LoadLedger(hub Hub, accounts []*Account) (*Ledger, error) {
 		}
 	}
 
-	ledger := &Ledger{Timestamps: map[int]int64{}}
+	ledger := &Ledger{Timestamps: map[int]int64{}, Paths: map[string]KeyPath{}, FirstUnused: map[unusedKey]uint32{}}
+	for slot, result := range scans {
+		account, chain := accounts[slot/2], uint32(slot%2)
+		for index, hash := range result.hashes {
+			ledger.Paths[string(hash)] = KeyPath{account, chain, uint32(index)}
+		}
+		ledger.FirstUnused[unusedKey{account.ID, chain}] = uint32(result.firstUnused)
+	}
 	if err := ledger.loadChain(hub, heights); err != nil {
 		return nil, err
 	}
@@ -233,53 +258,66 @@ func (ledger *Ledger) Timestamp(height int) int64 {
 
 // scanHistory lists the hashes of a chain's addresses and the transactions of their history, reading windows
 // of addresses until `gap` addresses in a row have no history, like scanChain does for unspent outputs.
-func scanHistory(hub Hub, account *Account, chain uint32) ([][]byte, []historyEntry, error) {
+func scanHistory(hub Hub, account *Account, chain uint32) ([][]byte, []historyEntry, int, error) {
 	if account.UsesSingleAddress() {
 		if chain == ChangeChain {
-			return nil, nil, nil
+			return nil, nil, 0, nil
 		}
 		key, err := ParseExtendedPublicKey(account.PublicKey)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, 0, err
 		}
 		histories, err := queryHistories(hub, []*ExtendedPublicKey{key})
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, 0, err
 		}
-		return [][]byte{key.Hash160()}, histories[0], nil
+		return [][]byte{key.Hash160()}, histories[0], 0, nil
 	}
 	gap := account.Gap(chain)
 	if gap < 1 {
-		return nil, nil, nil
+		return nil, nil, 0, nil
 	}
 	var hashes [][]byte
 	var entries []historyEntry
 	lastUsed := -1
+	firstUnused := -1
 	for start, window := 0, gap; start < maxAddressesPerChain; start, window = start+window, gap*laterWindowGaps {
 		keys, err := DeriveKeys(account.PublicKey, chain, uint32(start), window)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, 0, err
 		}
 		histories, err := queryHistories(hub, keys)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, 0, err
 		}
 		for i, history := range histories {
 			index := start + i
 			if index-lastUsed > gap {
-				return hashes, entries, nil
+				return hashes, entries, firstUnusedOf(firstUnused, len(hashes)), nil
 			}
 			hashes = append(hashes, keys[i].Hash160())
 			entries = append(entries, history...)
 			if len(history) > 0 {
 				lastUsed = index
+				firstUnused = -1
+			} else if firstUnused < 0 {
+				firstUnused = index
 			}
 		}
 		if start+len(histories)-1-lastUsed >= gap {
 			break
 		}
 	}
-	return hashes, entries, nil
+	return hashes, entries, firstUnusedOf(firstUnused, len(hashes)), nil
+}
+
+// firstUnusedOf is the index after the last used address: the first one without history, or the next one to
+// make when the scan ended before finding one.
+func firstUnusedOf(firstUnused int, scanned int) int {
+	if firstUnused < 0 {
+		return scanned
+	}
+	return firstUnused
 }
 
 func queryHistories(hub Hub, keys []*ExtendedPublicKey) ([][]historyEntry, error) {
