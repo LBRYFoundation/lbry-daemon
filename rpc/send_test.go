@@ -19,7 +19,12 @@ const (
 
 func sendServer(t *testing.T, hub wallet.Hub, encrypted bool) *RPCServer {
 	t.Helper()
-	dir := t.TempDir()
+	return sendServerIn(t, t.TempDir(), hub, encrypted)
+}
+
+// sendServerIn is sendServer with its wallet in the directory, so that a test can read the file.
+func sendServerIn(t *testing.T, dir string, hub wallet.Hub, encrypted bool) *RPCServer {
+	t.Helper()
 	content := `{"name":"W","preferences":{},"accounts":[{"name":"a","public_key":"` + sendXpub + `","private_key":"` + sendXprv +
 		`","seed":"","encrypted":` + map[bool]string{true: "true", false: "false"}[encrypted] + `}]}`
 	if err := os.WriteFile(filepath.Join(dir, wallet.DEFAULT_WALLET), []byte(content), 0o600); err != nil {
