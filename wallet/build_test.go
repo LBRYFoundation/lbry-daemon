@@ -155,3 +155,36 @@ func testPrivateKey(t *testing.T) *ExtendedPrivateKey {
 	copy(key.chainCode[:], sum[32:])
 	return key
 }
+
+// Spending a claim output: the signature a real wallet made verifies against the hash computed with the whole
+// script of the claim output, operation and all, so claims, updates and supports can be spent.
+func TestSignatureHashForClaimOutputsMatchesARealSignature(t *testing.T) {
+	inputs, outputs := readSigned(t, claimSpendHex)
+	spendsClaim := false
+	for index, input := range inputs {
+		parentHex, has := claimSpendParents[input.point.txid]
+		if !has {
+			t.Fatalf("the fixture lacks the parent %s", input.point.txid)
+		}
+		_, parentOutputs := readSigned(t, parentHex)
+		spent := parentOutputs[input.point.index]
+		if spent.isClaim() || spent.isSupport() {
+			spendsClaim = true
+		}
+		script := input.scriptSig
+		signature, publicKey := script[1:1+int(script[0])], script[2+int(script[0]):]
+		if !bytes.Equal(spent.hash160(), hash160(publicKey)) {
+			t.Fatalf("input %d: the key does not match the output", index)
+		}
+		hash := signatureHash(inputs, outputs, index, spent.script)
+		if err := VerifySignature(publicKey, hash[:], signature[:len(signature)-1]); err != nil {
+			t.Fatalf("input %d: %v", index, err)
+		}
+	}
+	if !spendsClaim {
+		t.Fatal("the fixture does not spend a claim output")
+	}
+	if got := hex.EncodeToString(serializeTransaction(inputs, outputs)); got != claimSpendHex {
+		t.Error("it did not serialize to the same bytes")
+	}
+}

@@ -21,15 +21,20 @@ type outputKind struct {
 }
 
 func kindOf(txo *wallet.Txo) outputKind {
-	if len(txo.Script) == 0 {
+	return kindOfScript(txo.TxID, txo.Index, txo.Script)
+}
+
+// kindOfScript is kindOf for an output that is not in the ledger yet: a transaction being made.
+func kindOfScript(txid string, index uint32, pkScript []byte) outputKind {
+	if len(pkScript) == 0 {
 		return outputKind{Type: "payment"}
 	}
-	switch txo.Script[0] {
+	switch pkScript[0] {
 	case opClaimName, opUpdateClaim, opSupportClaim:
 	default:
 		return outputKind{Type: "payment"}
 	}
-	script, err := parseClaimScript(txo.Script)
+	script, err := parseClaimScript(pkScript)
 	if err != nil {
 		return outputKind{Type: "payment"}
 	}
@@ -40,8 +45,8 @@ func kindOf(txo *wallet.Txo) outputKind {
 	if script.IsUpdate {
 		kind.Op = "update"
 		kind.ClaimID = claimIDFromBytes(script.ClaimID)
-	} else if txHash, err := hex.DecodeString(txo.TxID); err == nil {
-		kind.ClaimID = hex.EncodeToString(ComputeClaimID(reverseBytes(txHash), txo.Index))
+	} else if txHash, err := hex.DecodeString(txid); err == nil {
+		kind.ClaimID = hex.EncodeToString(ComputeClaimID(reverseBytes(txHash), index))
 	}
 	return kind
 }
