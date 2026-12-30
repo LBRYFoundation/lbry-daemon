@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -254,5 +255,80 @@ func TestFileBlobManagerDeleteReportsRemoveFailure(t *testing.T) {
 	}
 	if _, err := os.Stat(child); err != nil {
 		t.Errorf("failed Delete removed the entry: %v", err)
+	}
+}
+
+func TestFileBlobManagerRefusesHashesThatAreNotFileNames(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "blobfiles")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(parent, "wallet")
+	secret := []byte("not a blob")
+	if err := os.WriteFile(outside, secret, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager := &FileBlobManager{Path: dir}
+
+	for _, hash := range []string{"", ".", "..", "../wallet", filepath.Join("..", "wallet"), outside, "sub/blob", `sub\blob`, ".hidden"} {
+		if manager.Has(hash) {
+			t.Errorf("Has(%q) is true", hash)
+		}
+		if got := manager.Get(hash); got != nil {
+			t.Errorf("Get(%q) = %q, want nil", hash, got)
+		}
+		if err := manager.Set(hash, []byte("overwritten")); err == nil {
+			t.Errorf("Set(%q) must fail", hash)
+		}
+		if err := manager.Delete(hash); err == nil {
+			t.Errorf("Delete(%q) must fail", hash)
+		}
+	}
+
+	if got, err := os.ReadFile(outside); err != nil || !bytes.Equal(got, secret) {
+		t.Errorf("the file outside of the blob directory is now %q (%v)", got, err)
+	}
+	if hashes := manager.List(); len(hashes) != 0 {
+		t.Errorf("List = %v, want empty", hashes)
+	}
+}
+
+func TestFileBlobManagerSetLeavesNoTemporaryFiles(t *testing.T) {
+	dir := t.TempDir()
+	manager := &FileBlobManager{Path: dir}
+	if err := manager.Set("blob", []byte("first")); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Set("blob", []byte("second")); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "blob" {
+		t.Errorf("the directory holds %v, want only the blob", entries)
+	}
+	info, err := os.Stat(filepath.Join(dir, "blob"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o644 {
+		t.Errorf("the blob file has mode %v, want 0644", info.Mode().Perm())
+	}
+}
+
+func TestFileBlobManagerListSkipsBlobsStillBeingWritten(t *testing.T) {
+	dir := t.TempDir()
+	manager := &FileBlobManager{Path: dir}
+	if err := os.WriteFile(filepath.Join(dir, ".blob-123"), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Set("blob", []byte("data")); err != nil {
+		t.Fatal(err)
+	}
+	if hashes := manager.List(); !slices.Equal(hashes, []string{"blob"}) {
+		t.Errorf("List = %v, want [blob]", hashes)
 	}
 }

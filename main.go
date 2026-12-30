@@ -13,6 +13,8 @@ import (
 	"lbry/daemon/stream"
 	"lbry/daemon/wallet"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 )
@@ -42,7 +44,17 @@ func main() {
 		authManager = auth.NewAdminAuthManager(environment.AdminUsername(), environment.AdminPassword())
 	}
 
+	// The blobs are kept where lbrynet keeps them, so they are still there after a restart. Without a usable
+	// directory the daemon still runs, and keeps them in memory.
 	blobManager := blob.NewMemoryBlobManager()
+	if dataDirectory, ok := config.Get("data_dir").(string); ok && dataDirectory != "" {
+		blobDirectory := filepath.Join(dataDirectory, "blobfiles")
+		if err := os.MkdirAll(blobDirectory, 0o700); err != nil {
+			fmt.Println("Cannot keep the blobs on disk:", err)
+		} else {
+			blobManager = blob.NewFileBlobManager(blobDirectory)
+		}
+	}
 	walletManager := wallet.NewDefaultWalletManager(wallet.GetDefaultWalletDirectory())
 	if err := walletManager.(*wallet.DefaultWalletManager).Load(); err != nil {
 		fmt.Println("Error when loading wallets:", err)

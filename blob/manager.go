@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // MemoryBlobManager A blob manager that only keeps the blobs in memory
@@ -13,7 +14,8 @@ type MemoryBlobManager struct {
 	Blobs map[string][]byte
 }
 
-// FileBlobManager A blob manager that saves each blob in a file with the blob hash as file name
+// FileBlobManager A blob manager that saves each blob in a file with the blob hash as file name.
+// The hashes come from the network, so one that is not a plain file name is never looked up or written.
 type FileBlobManager struct {
 	Path string
 }
@@ -62,42 +64,51 @@ func (blobManager *MemoryBlobManager) Set(blobHash string, blobData []byte) erro
 	return nil
 }
 
+// file returns the path of the blob's file. A hash from a peer could name a file outside of the directory
+// ("../wallets/default_wallet"), so anything but a plain file name is refused.
+func (blobManager *FileBlobManager) file(blobHash string) (string, bool) {
+	if blobHash == "" || blobHash[0] == '.' || blobHash != filepath.Base(blobHash) || strings.ContainsAny(blobHash, `/\`) {
+		return "", false
+	}
+	return filepath.Join(blobManager.Path, blobHash), true
+}
+
 func (blobManager *FileBlobManager) Delete(blobHash string) error {
-	if blobManager.Has(blobHash) {
-		err := os.Remove(filepath.Join(blobManager.Path, blobHash))
-		if err == nil {
-			return nil
-		}
-		return err
+	file, ok := blobManager.file(blobHash)
+	if ok && blobManager.Has(blobHash) {
+		return os.Remove(file)
 	}
 	return errors.New("blob does not exist")
 }
 
 func (blobManager *FileBlobManager) Get(blobHash string) []byte {
-	if blobManager.Has(blobHash) {
-		data, err := os.ReadFile(filepath.Join(blobManager.Path, blobHash))
-		if err == nil {
-			return data
-		}
+	file, ok := blobManager.file(blobHash)
+	if !ok {
 		return nil
 	}
-	return nil
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	return data
 }
 
 func (blobManager *FileBlobManager) Has(blobHash string) bool {
-	_, err := os.Stat(filepath.Join(blobManager.Path, blobHash))
-	if err == nil {
-		return true
+	file, ok := blobManager.file(blobHash)
+	if !ok {
+		return false
 	}
-	return false
+	_, err := os.Stat(file)
+	return err == nil
 }
 
+// List leaves out the directories and the temporary files of blobs that are still being written.
 func (blobManager *FileBlobManager) List() []string {
 	blobHashes := make([]string, 0)
 	entries, err := os.ReadDir(blobManager.Path)
 	if err == nil {
 		for _, entry := range entries {
-			if !entry.IsDir() {
+			if !entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
 				blobHashes = append(blobHashes, entry.Name())
 			}
 		}
@@ -105,10 +116,30 @@ func (blobManager *FileBlobManager) List() []string {
 	return blobHashes
 }
 
+// Set writes through a temporary file, so a crash or a full disk never leaves half a blob under its hash:
+// the peer and reflector servers would offer it to others as the whole blob.
 func (blobManager *FileBlobManager) Set(blobHash string, blobData []byte) error {
-	err := os.WriteFile(filepath.Join(blobManager.Path, blobHash), blobData, 0o644)
+	file, ok := blobManager.file(blobHash)
+	if !ok {
+		return errors.New("blob hash is not a file name")
+	}
+	temporary, err := os.CreateTemp(blobManager.Path, ".blob-*")
+	if err != nil {
+		return err
+	}
+	temporaryName := temporary.Name()
+	_, err = temporary.Write(blobData)
+	if closeErr := temporary.Close(); err == nil {
+		err = closeErr
+	}
 	if err == nil {
-		return nil
+		err = os.Chmod(temporaryName, 0o644)
+	}
+	if err == nil {
+		err = os.Rename(temporaryName, file)
+	}
+	if err != nil {
+		os.Remove(temporaryName)
 	}
 	return err
 }
