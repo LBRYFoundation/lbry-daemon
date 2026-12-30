@@ -337,6 +337,12 @@ func convertProtobufToClaim(protobuf map[int]any, transactions map[string]any) m
 	_, hasClaimTypeCollection := decodedProtobufClaimData[3]
 	if hasClaimTypeCollection {
 		claim["value_type"] = "collection"
+		// The claims it lists, in its order.
+		if list, ok := protoBytes(decodedProtobufClaimData, 3); ok {
+			if ids, err := wallet.CollectionClaimIDs(list); err == nil {
+				claimValue["claims"] = ids
+			}
+		}
 	}
 	_, hasClaimTypeRepost := decodedProtobufClaimData[4]
 	if hasClaimTypeRepost {
