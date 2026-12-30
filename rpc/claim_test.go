@@ -353,3 +353,14 @@ func TestConvertProtobufToClaimGivesTheSigningChannelAnAmountAndUrls(t *testing.
 		t.Errorf("cover %v", value["cover"])
 	}
 }
+
+// The hub is asked for each transaction once, and never for an empty id (a claim without a channel).
+func TestAppendTxID(t *testing.T) {
+	txIDs := appendTxID(nil, "aa")
+	txIDs = appendTxID(txIDs, "")
+	txIDs = appendTxID(txIDs, "bb")
+	txIDs = appendTxID(txIDs, "aa")
+	if len(txIDs) != 2 || txIDs[0] != "aa" || txIDs[1] != "bb" {
+		t.Errorf("appendTxID gave %v, want [aa bb]", txIDs)
+	}
+}

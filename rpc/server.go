@@ -992,8 +992,10 @@ func handleJSONRPCMessageClaimSearch(rpcServer *RPCServer, w http.ResponseWriter
 				txidBytes := txidValue.([]byte)
 				slices.Reverse(txidBytes)
 				txID := hex.EncodeToString(txidBytes)
-				txIDs = append(txIDs, txID)
+				txIDs = appendTxID(txIDs, txID)
 			}
+			// The channel that signed the claim is read from its transaction too.
+			txIDs = appendTxID(txIDs, channelReferenceTxID(claimMap))
 		}
 	}
 
@@ -1222,8 +1224,10 @@ func handleJSONRPCMessageGet(rpcServer *RPCServer, w http.ResponseWriter, req *h
 				txidBytes := txidValue.([]byte)
 				slices.Reverse(txidBytes)
 				txID := hex.EncodeToString(txidBytes)
-				txIDs = append(txIDs, txID)
+				txIDs = appendTxID(txIDs, txID)
 			}
+			// The channel that signed the claim is read from its transaction too.
+			txIDs = appendTxID(txIDs, channelReferenceTxID(claimMap))
 		}
 
 		transactionResp, _ := rpcServer.hubs.Send(map[string]any{
@@ -1496,8 +1500,10 @@ func handleJSONRPCMessageResolve(rpcServer *RPCServer, w http.ResponseWriter, re
 				txidBytes := txidValue.([]byte)
 				slices.Reverse(txidBytes)
 				txID := hex.EncodeToString(txidBytes)
-				txIDs = append(txIDs, txID)
+				txIDs = appendTxID(txIDs, txID)
 			}
+			// The channel that signed the claim is read from its transaction too.
+			txIDs = appendTxID(txIDs, channelReferenceTxID(claimMap))
 		}
 
 		transactionResp, _ := rpcServer.hubs.Send(map[string]any{
@@ -1754,8 +1760,10 @@ func handleJSONRPCMessageStreamCostEstimate(rpcServer *RPCServer, w http.Respons
 				txidBytes := txidValue.([]byte)
 				slices.Reverse(txidBytes)
 				txID := hex.EncodeToString(txidBytes)
-				txIDs = append(txIDs, txID)
+				txIDs = appendTxID(txIDs, txID)
 			}
+			// The channel that signed the claim is read from its transaction too.
+			txIDs = appendTxID(txIDs, channelReferenceTxID(claimMap))
 		}
 
 		transactionResp, _ := rpcServer.hubs.Send(map[string]any{
