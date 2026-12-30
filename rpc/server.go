@@ -1958,11 +1958,36 @@ func handleJSONRPCMessageVersion(rpcServer *RPCServer, w http.ResponseWriter, re
 	})
 }
 
+// wallet_add loads a wallet whose file is in the wallet directory, like lbry-sdk's.
 func handleJSONRPCMessageWalletAdd(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
+	_, authenticated := rpcServer.authManager.ValidateAdminUser(req)
 	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Wallet commands are not implemented for now.")
+		paramsMap, paramsMapOk := params.(map[string]any)
+		if !paramsMapOk {
+			sendErrorResponse(w, 400, "Parameters not present.")
+			return
+		}
+		walletID, err := GetStringParameter(paramsMap, "wallet_id", true, "")
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		opener, ok := rpcServer.walletManager.(interface {
+			Open(string) (*wallet.Wallet, error)
+		})
+		if !ok {
+			sendErrorResponse(w, 501, "This wallet manager cannot add wallets.")
+			return
+		}
+		walletObj, err := opener.Open(walletID)
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		sendResultResponse(w, map[string]any{
+			"id":   walletObj.ID,
+			"name": walletObj.Name,
+		})
 		return
 	}
 	handleUnauthorized(w)
@@ -2100,21 +2125,79 @@ func handleJSONRPCMessageWalletCreate(rpcServer *RPCServer, w http.ResponseWrite
 	handleUnauthorized(w)
 }
 
+// wallet_decrypt takes the password off a wallet, like lbry-sdk's: its secrets are written to the file in the
+// clear. The wallet must be unlocked.
 func handleJSONRPCMessageWalletDecrypt(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
+	user, authenticated := rpcServer.authManager.ValidateAdminUser(req)
 	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Wallet commands are not implemented for now.")
+		paramsMap, paramsMapOk := params.(map[string]any)
+		if !paramsMapOk {
+			paramsMap = map[string]any{}
+		}
+		walletID, err := GetStringParameter(paramsMap, "wallet_id", false, wallet.DEFAULT_WALLET)
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		walletObj := rpcServer.walletManager.Read(user, walletID)
+		if walletObj == nil {
+			sendErrorResponse(w, 400, "Wallet does not exist.")
+			return
+		}
+		decrypter, ok := rpcServer.walletManager.(interface {
+			Decrypt(*wallet.Wallet) error
+		})
+		if !ok {
+			sendErrorResponse(w, 501, "This wallet manager cannot decrypt wallets.")
+			return
+		}
+		if err := decrypter.Decrypt(walletObj); err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		sendResultResponse(w, true)
 		return
 	}
 	handleUnauthorized(w)
 }
 
+// wallet_encrypt puts a wallet under a password, like lbry-sdk's: its secrets are written to the file
+// encrypted, and the wallet stays unlocked. The wallet must be unlocked.
 func handleJSONRPCMessageWalletEncrypt(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
+	user, authenticated := rpcServer.authManager.ValidateAdminUser(req)
 	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Wallet commands are not implemented for now.")
+		paramsMap, paramsMapOk := params.(map[string]any)
+		if !paramsMapOk {
+			sendErrorResponse(w, 400, "Parameters not present.")
+			return
+		}
+		password, err := GetStringParameter(paramsMap, "new_password", true, "")
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		walletID, err := GetStringParameter(paramsMap, "wallet_id", false, wallet.DEFAULT_WALLET)
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		walletObj := rpcServer.walletManager.Read(user, walletID)
+		if walletObj == nil {
+			sendErrorResponse(w, 400, "Wallet does not exist.")
+			return
+		}
+		encrypter, ok := rpcServer.walletManager.(interface {
+			Encrypt(*wallet.Wallet, string) error
+		})
+		if !ok {
+			sendErrorResponse(w, 501, "This wallet manager cannot encrypt wallets.")
+			return
+		}
+		if err := encrypter.Encrypt(walletObj, password); err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		sendResultResponse(w, true)
 		return
 	}
 	handleUnauthorized(w)

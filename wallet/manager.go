@@ -41,32 +41,9 @@ func (walletManager *DefaultWalletManager) Load() error {
 		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
-		file := filepath.Join(walletManager.directory, entry.Name())
-
-		content, err := os.ReadFile(file)
+		wallet, err := walletManager.readFile(entry.Name())
 		if err != nil {
 			continue
-		}
-		wallet := &Wallet{
-			ID: entry.Name(),
-		}
-		if json.Unmarshal(content, wallet) != nil {
-			continue
-		}
-		if wallet.Name == nil {
-			name := "Wallet"
-			wallet.Name = &name
-		}
-		for _, account := range wallet.Accounts {
-			err := account.CalculateID()
-			if err != nil {
-				continue
-			}
-		}
-		if wallet.Preferences == nil {
-			wallet.Preferences = map[string]*Preference{
-				"local": {},
-			}
 		}
 		wallets = append(wallets, wallet)
 	}
@@ -169,7 +146,76 @@ func (walletManager *DefaultWalletManager) Update(user *auth.User, wallet *Walle
 	return true
 }
 
+// Delete stops using a wallet, like lbry-sdk's wallet_remove: the wallet is no longer loaded, and its file
+// stays where it is, so Open brings it back.
 func (walletManager *DefaultWalletManager) Delete(user *auth.User, id string) bool {
-	// TODO: Implement
+	walletManager.mutex.Lock()
+	defer walletManager.mutex.Unlock()
+	for i, wallet := range walletManager.wallets {
+		if wallet.ID == id {
+			walletManager.wallets = append(append([]*Wallet{}, walletManager.wallets[:i]...), walletManager.wallets[i+1:]...)
+			return true
+		}
+	}
 	return false
+}
+
+// readFile reads a wallet from its file in the directory.
+func (walletManager *DefaultWalletManager) readFile(id string) (*Wallet, error) {
+	content, err := os.ReadFile(filepath.Join(walletManager.directory, id))
+	if err != nil {
+		return nil, err
+	}
+	wallet := &Wallet{
+		ID: id,
+	}
+	if err := json.Unmarshal(content, wallet); err != nil {
+		return nil, err
+	}
+	if wallet.Name == nil {
+		name := "Wallet"
+		wallet.Name = &name
+	}
+	for _, account := range wallet.Accounts {
+		err := account.CalculateID()
+		if err != nil {
+			continue
+		}
+	}
+	if wallet.Preferences == nil {
+		wallet.Preferences = map[string]*Preference{
+			"local": {},
+		}
+	}
+	return wallet, nil
+}
+
+// Open loads a wallet whose file is in the wallet directory and that is not loaded, like lbry-sdk's
+// wallet_add.
+func (walletManager *DefaultWalletManager) Open(id string) (*Wallet, error) {
+	if !validWalletID(id) {
+		return nil, errors.New("the wallet ID must be a plain file name")
+	}
+	walletManager.mutex.Lock()
+	defer walletManager.mutex.Unlock()
+
+	path := filepath.Join(walletManager.directory, id)
+	for _, loaded := range walletManager.wallets {
+		if loaded.ID == id {
+			return nil, fmt.Errorf("Wallet %s is already loaded.", path)
+		}
+	}
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && info.IsDir()) {
+		return nil, fmt.Errorf("Wallet at path '%s' was not found.", path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	wallet, err := walletManager.readFile(id)
+	if err != nil {
+		return nil, fmt.Errorf("the file %s is not a wallet: %w", path, err)
+	}
+	walletManager.wallets = append(walletManager.wallets, wallet)
+	return wallet, nil
 }
