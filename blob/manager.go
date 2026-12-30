@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 )
 
 // MemoryBlobManager A blob manager that only keeps the blobs in memory
@@ -64,29 +63,28 @@ func (blobManager *MemoryBlobManager) Set(blobHash string, blobData []byte) erro
 	return nil
 }
 
-// file returns the path of the blob's file. A hash from a peer could name a file outside of the directory
-// ("../wallets/default_wallet"), so anything but a plain file name is refused.
-func (blobManager *FileBlobManager) file(blobHash string) (string, bool) {
-	if blobHash == "" || blobHash[0] == '.' || blobHash != filepath.Base(blobHash) || strings.ContainsAny(blobHash, `/\`) {
+func (blobManager *FileBlobManager) getFilePath(blobHash string) (string, bool) {
+	_, err := DecodeBlobHash(blobHash)
+	if err != nil {
 		return "", false
 	}
 	return filepath.Join(blobManager.Path, blobHash), true
 }
 
 func (blobManager *FileBlobManager) Delete(blobHash string) error {
-	file, ok := blobManager.file(blobHash)
+	filePath, ok := blobManager.getFilePath(blobHash)
 	if ok && blobManager.Has(blobHash) {
-		return os.Remove(file)
+		return os.Remove(filePath)
 	}
 	return errors.New("blob does not exist")
 }
 
 func (blobManager *FileBlobManager) Get(blobHash string) []byte {
-	file, ok := blobManager.file(blobHash)
+	filePath, ok := blobManager.getFilePath(blobHash)
 	if !ok {
 		return nil
 	}
-	data, err := os.ReadFile(file)
+	data, err := os.ReadFile(filePath)
 	if err != nil {
 		return nil
 	}
@@ -94,11 +92,11 @@ func (blobManager *FileBlobManager) Get(blobHash string) []byte {
 }
 
 func (blobManager *FileBlobManager) Has(blobHash string) bool {
-	file, ok := blobManager.file(blobHash)
+	filePath, ok := blobManager.getFilePath(blobHash)
 	if !ok {
 		return false
 	}
-	_, err := os.Stat(file)
+	_, err := os.Stat(filePath)
 	return err == nil
 }
 
@@ -108,7 +106,8 @@ func (blobManager *FileBlobManager) List() []string {
 	entries, err := os.ReadDir(blobManager.Path)
 	if err == nil {
 		for _, entry := range entries {
-			if !entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
+			_, err = DecodeBlobHash(entry.Name())
+			if !entry.IsDir() && err == nil {
 				blobHashes = append(blobHashes, entry.Name())
 			}
 		}
@@ -119,7 +118,7 @@ func (blobManager *FileBlobManager) List() []string {
 // Set writes through a temporary file, so a crash or a full disk never leaves half a blob under its hash:
 // the peer and reflector servers would offer it to others as the whole blob.
 func (blobManager *FileBlobManager) Set(blobHash string, blobData []byte) error {
-	file, ok := blobManager.file(blobHash)
+	filePath, ok := blobManager.getFilePath(blobHash)
 	if !ok {
 		return errors.New("blob hash is not a file name")
 	}
@@ -136,7 +135,7 @@ func (blobManager *FileBlobManager) Set(blobHash string, blobData []byte) error 
 		err = os.Chmod(temporaryName, 0o644)
 	}
 	if err == nil {
-		err = os.Rename(temporaryName, file)
+		err = os.Rename(temporaryName, filePath)
 	}
 	if err != nil {
 		os.Remove(temporaryName)
