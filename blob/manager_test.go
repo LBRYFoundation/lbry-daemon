@@ -310,6 +310,25 @@ func TestFileBlobManagerRefusesHashesThatAreNotFileNames(t *testing.T) {
 	}
 }
 
+func TestFileBlobManagerSetRemovesTemporaryFileAfterFailure(t *testing.T) {
+	dir := t.TempDir()
+	manager := &FileBlobManager{Path: dir}
+	hash := testBlobHash("a")
+	if err := os.Mkdir(filepath.Join(dir, hash), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Set(hash, []byte("data")); err == nil {
+		t.Fatal("Set over a directory must fail")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != hash {
+		t.Errorf("the directory holds %v, want only the target directory", entries)
+	}
+}
+
 func TestFileBlobManagerSetLeavesNoTemporaryFiles(t *testing.T) {
 	dir := t.TempDir()
 	manager := &FileBlobManager{Path: dir}
