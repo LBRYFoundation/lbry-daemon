@@ -368,6 +368,14 @@ func channelReferenceTxID(protobuf map[int]any) string {
 	return hex.EncodeToString(txHash)
 }
 
+// appendTxID adds the id of a transaction to ask the hub for, once. An empty id is left out.
+func appendTxID(txIDs []string, txID string) []string {
+	if txID == "" || slices.Contains(txIDs, txID) {
+		return txIDs
+	}
+	return append(txIDs, txID)
+}
+
 // convertChannelReference reads the claim of a channel the hub names in another claim's metadata. It is nil
 // when the channel's transaction was not fetched.
 func convertChannelReference(reference map[int]any, transactions map[string]any) map[string]any {
