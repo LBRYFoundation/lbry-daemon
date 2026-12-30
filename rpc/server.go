@@ -1044,51 +1044,6 @@ func handleJSONRPCMessageClaimSearch(rpcServer *RPCServer, w http.ResponseWriter
 	sendResultResponse(w, result)
 }
 
-func handleJSONRPCMessageCollectionAbandon(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageCollectionCreate(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageCollectionList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	_, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		// TODO: The daemon has no wallet-backed collections yet, so the list is empty.
-		sendEmptyPage(w, params)
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageCollectionResolve(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	// Relaxed
-	sendErrorResponse(w, 501, "NOT IMPLEMENTED")
-}
-
-func handleJSONRPCMessageCollectionUpdate(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageFfmpegFind(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	user, authenticated := rpcServer.authManager.ValidateAdminUser(req)
 	if authenticated {
