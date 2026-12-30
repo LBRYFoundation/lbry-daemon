@@ -2040,11 +2040,61 @@ func hubResult(method string, resp map[string]any, err error) (any, error) {
 	return result, nil
 }
 
+// wallet_create makes a new wallet file and loads it, like lbry-sdk's. With create_account the wallet gets an
+// account with a new recovery phrase (one address for everything with single_key), otherwise it has none.
+// skip_on_startup is accepted and changes nothing: every wallet in the wallet directory is loaded at startup.
 func handleJSONRPCMessageWalletCreate(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
+	_, authenticated := rpcServer.authManager.ValidateAdminUser(req)
 	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Wallet commands are not implemented for now.")
+		paramsMap, paramsMapOk := params.(map[string]any)
+		if !paramsMapOk {
+			sendErrorResponse(w, 400, "Parameters not present.")
+			return
+		}
+		walletID, err := GetStringParameter(paramsMap, "wallet_id", true, "")
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		if _, err := GetBooleanParameter(paramsMap, "skip_on_startup", false, false); err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		createAccount, err := GetBooleanParameter(paramsMap, "create_account", false, false)
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		singleKey, err := GetBooleanParameter(paramsMap, "single_key", false, false)
+		if err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		adder, ok := rpcServer.walletManager.(interface {
+			Add(*wallet.Wallet) error
+		})
+		if !ok {
+			sendErrorResponse(w, 501, "This wallet manager cannot create wallets.")
+			return
+		}
+
+		walletObj := &wallet.Wallet{ID: walletID}
+		if createAccount {
+			account, err := wallet.NewAccount(singleKey)
+			if err != nil {
+				sendErrorResponse(w, 500, err.Error())
+				return
+			}
+			walletObj.Accounts = []*wallet.Account{account}
+		}
+		if err := adder.Add(walletObj); err != nil {
+			sendErrorResponse(w, 400, err.Error())
+			return
+		}
+		sendResultResponse(w, map[string]any{
+			"id":   walletObj.ID,
+			"name": walletObj.Name,
+		})
 		return
 	}
 	handleUnauthorized(w)
