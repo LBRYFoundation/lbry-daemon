@@ -67,7 +67,9 @@ func main() {
 	}
 
 	rpcServer := rpc.NewRPCServer(config, authManager, blobManager, node, walletManager)
-	contentServer := stream.NewContentServer(blobManager)
+	// A stream is served from the blobs that are here, and the ones that are not are asked of the fixed peers.
+	blobFetcher := peer.NewFetcher(blobManager, func() []peer.Source { return peer.SourcesFromSetting(config.Get("fixed_peers")) })
+	contentServer := stream.NewContentServerFetching(blobFetcher.Fetch)
 	reflectorServer := reflector.NewReflectorServer(blobManager)
 	peerServer := peer.NewPeerServer(blobManager)
 
