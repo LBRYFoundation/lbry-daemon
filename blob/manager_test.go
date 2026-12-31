@@ -369,3 +369,46 @@ func TestFileBlobManagerListSkipsBlobsStillBeingWritten(t *testing.T) {
 		t.Errorf("List = %v, want [blob]", hashes)
 	}
 }
+
+func TestBlobManagersHead(t *testing.T) {
+	for _, factory := range blobManagers {
+		t.Run(factory.name, func(t *testing.T) {
+			manager := factory.open(t)
+			head, can := manager.(interface {
+				Head(blobHash string, length int) []byte
+			})
+			if !can {
+				t.Fatal("the blob manager has no Head")
+			}
+			hash := testBlobHash("a")
+			if err := manager.Set(hash, []byte("{data}")); err != nil {
+				t.Fatal(err)
+			}
+			for length, want := range map[int]string{1: "{", 3: "{da", 6: "{data}", 100: "{data}", 0: "", -1: ""} {
+				if got := head.Head(hash, length); string(got) != want {
+					t.Errorf("Head(%d) = %q, want %q", length, got, want)
+				}
+			}
+			if got := head.Head(testBlobHash("b"), 1); len(got) != 0 {
+				t.Errorf("Head of a blob that is not there = %q", got)
+			}
+			if got := head.Head("../"+hash, 1); len(got) != 0 {
+				t.Errorf("Head of a name that is not a hash = %q", got)
+			}
+		})
+	}
+}
+
+func TestFileBlobManagerModTime(t *testing.T) {
+	manager := &FileBlobManager{Path: t.TempDir()}
+	hash := testBlobHash("a")
+	if !manager.ModTime(hash).IsZero() || !manager.ModTime("../x").IsZero() {
+		t.Error("a blob that is not there has a time")
+	}
+	if err := manager.Set(hash, []byte("data")); err != nil {
+		t.Fatal(err)
+	}
+	if manager.ModTime(hash).IsZero() {
+		t.Error("a stored blob has no time")
+	}
+}

@@ -309,7 +309,7 @@ func ownedClaims(hub wallet.Hub, accounts []*wallet.Account, names []string, cla
 	var claims []ownedClaim
 	for start := 0; start < len(ids); start += hubClaimSearchLimit {
 		chunk := ids[start:min(start+hubClaimSearchLimit, len(ids))]
-		found, _, _, err := hubClaimSearch(claimIDSearchParams(chunk, hubType))
+		found, _, _, err := searchClaims(claimIDSearchParams(chunk, hubType))
 		if err != nil {
 			return nil, err
 		}

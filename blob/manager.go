@@ -2,10 +2,12 @@ package blob
 
 import (
 	"errors"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 )
 
 // MemoryBlobManager A blob manager that only keeps the blobs in memory
@@ -141,4 +143,42 @@ func (blobManager *FileBlobManager) Set(blobHash string, blobData []byte) error 
 		os.Remove(temporaryName)
 	}
 	return err
+}
+
+// Head returns the first bytes of a blob, at most length of them, without reading the rest: it is how a stream
+// descriptor is told from a content blob of 2 MiB.
+func (blobManager *MemoryBlobManager) Head(blobHash string, length int) []byte {
+	data := blobManager.Blobs[blobHash]
+	return data[:min(len(data), max(length, 0))]
+}
+
+func (blobManager *FileBlobManager) Head(blobHash string, length int) []byte {
+	filePath, ok := blobManager.getFilePath(blobHash)
+	if !ok || length <= 0 {
+		return nil
+	}
+	file, err := os.Open(filePath)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	head := make([]byte, length)
+	read, err := io.ReadFull(file, head)
+	if err != nil && err != io.ErrUnexpectedEOF {
+		return nil
+	}
+	return head[:read]
+}
+
+// ModTime is when the blob was stored, or the zero time when it is not there.
+func (blobManager *FileBlobManager) ModTime(blobHash string) time.Time {
+	filePath, ok := blobManager.getFilePath(blobHash)
+	if !ok {
+		return time.Time{}
+	}
+	info, err := os.Stat(filePath)
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
 }
