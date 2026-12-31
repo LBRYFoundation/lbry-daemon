@@ -106,3 +106,47 @@ func TestHubStatusSaysWhichHubsAnswerAndWhichIsInUse(t *testing.T) {
 		t.Errorf("active %q", active)
 	}
 }
+
+func TestHubPoolResetTriesTheHubsThatFailedAgain(t *testing.T) {
+	var tried []string
+	down := map[string]bool{"a": true, "b": true}
+	pool := testPool(down, &tried)
+	if _, err := pool.Send("x"); err != nil {
+		t.Fatal(err)
+	}
+	pool.Status()
+	// The hubs come back, but the pool still goes to the one that answered and leaves the others.
+	down["a"], down["b"] = false, false
+	tried = nil
+	if resp, _ := pool.Send("x"); resp["from"] != "c" || !reflect.DeepEqual(tried, []string{"c"}) {
+		t.Fatalf("before the reset: %v, tried %v", resp, tried)
+	}
+	pool.Reset()
+	tried = nil
+	if resp, err := pool.Send("x"); err != nil || resp["from"] != "a" || !reflect.DeepEqual(tried, []string{"a"}) {
+		t.Fatalf("after the reset: %v %v, tried %v", resp, err, tried)
+	}
+	if len(pool.probed) != 0 {
+		t.Errorf("what Status found out was kept: %v", pool.probed)
+	}
+}
+
+func TestWalletReconnect(t *testing.T) {
+	server, _ := walletCreateServer(t)
+	server.hubs.last = "a:1"
+	server.hubs.failed["b:1"] = time.Now()
+	hubAddressHealth.fail("203.0.113.1:50001")
+	t.Cleanup(hubAddressHealth.reset)
+
+	reply := map[string]any{}
+	_, reply = callMethod(t, server, "wallet_reconnect", `{}`)
+	if result, has := reply["result"]; !has || result != nil || reply["error"] != nil {
+		t.Fatalf("wallet_reconnect: %v", reply)
+	}
+	if server.hubs.last != "" || len(server.hubs.failed) != 0 {
+		t.Errorf("the pool remembers: last %q, failed %v", server.hubs.last, server.hubs.failed)
+	}
+	if order := hubAddressHealth.order([]string{"203.0.113.1:50001", "203.0.113.2:50001"}); order[0] != "203.0.113.1:50001" {
+		t.Errorf("the address that failed is still last: %v", order)
+	}
+}

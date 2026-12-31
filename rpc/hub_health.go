@@ -45,3 +45,10 @@ func (health *hubHealth) succeeded(address string) {
 	defer health.mutex.Unlock()
 	delete(health.failed, address)
 }
+
+// reset forgets every failure.
+func (health *hubHealth) reset() {
+	health.mutex.Lock()
+	defer health.mutex.Unlock()
+	health.failed = map[string]time.Time{}
+}
