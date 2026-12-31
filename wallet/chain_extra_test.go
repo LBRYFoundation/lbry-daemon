@@ -26,7 +26,7 @@ func TestCovAddressesBranches(t *testing.T) {
 		t.Errorf("gap zero: %v %v", listed, err)
 	}
 	badDet := &Account{ID: "id", PublicKey: "bad", AddressGenerator: AddressGenerator{
-		Name: ADDRESS_GENERATOR_NAME_DETERMINISTIC_CHAIN,
+		Name:      ADDRESS_GENERATOR_NAME_DETERMINISTIC_CHAIN,
 		Receiving: AddressGeneratorChain{Gap: 1},
 		Change:    AddressGeneratorChain{Gap: 1},
 	}}

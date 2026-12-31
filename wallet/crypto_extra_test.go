@@ -188,7 +188,7 @@ func TestCovPrivateKeyBranches(t *testing.T) {
 	if _, err := key.Child(1 << 31); err == nil {
 		t.Error("a hardened private child was derived")
 	}
-	if _, err := key.Derive(1 << 31, 0); err == nil {
+	if _, err := key.Derive(1<<31, 0); err == nil {
 		t.Error("a private key was derived on a hardened chain")
 	}
 	hash := doubleSHA256([]byte("hash"))
