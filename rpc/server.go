@@ -1867,16 +1867,6 @@ func handleJSONRPCMessageUtxoList(rpcServer *RPCServer, w http.ResponseWriter, r
 	handleUnauthorized(w)
 }
 
-func handleJSONRPCMessageUtxoRelease(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageVersion(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	// Relaxed
 	_, _ = debug.ReadBuildInfo()
