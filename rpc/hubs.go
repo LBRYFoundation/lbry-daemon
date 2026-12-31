@@ -107,6 +107,16 @@ func (p *hubPool) Send(req any) (map[string]any, error) {
 	return nil, fmt.Errorf("no hub answered: %w", errors.Join(errs...))
 }
 
+// Reset forgets which hub answered last, which did not answer and what Status found out, so the next request
+// starts again from the setting's order and tries every hub.
+func (p *hubPool) Reset() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.last = ""
+	p.failed = map[string]time.Time{}
+	p.probed = map[string]hubProbe{}
+}
+
 // Status probing: how long an answer is trusted, and how long a hub gets to answer one.
 const (
 	hubProbeTTL     = 30 * time.Second

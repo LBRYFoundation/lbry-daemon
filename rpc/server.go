@@ -2288,11 +2288,17 @@ func handleJSONRPCMessageWalletLock(rpcServer *RPCServer, w http.ResponseWriter,
 	handleUnauthorized(w)
 }
 
+// wallet_reconnect starts the daemon's dealings with the hubs afresh, like lbry-sdk's, which reconnects its
+// network client so that new settings apply. This daemon connects for each request and reads lbryum_servers
+// each time, so there is no connection to drop; what it does keep is which hub answered last and which hubs
+// and addresses failed, and that is forgotten. A hub left until last because it was down is tried again at
+// once. It answers nothing, like lbry-sdk's.
 func handleJSONRPCMessageWalletReconnect(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
+	_, authenticated := rpcServer.authManager.ValidateUser(req)
 	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Wallet commands are not implemented for now.")
+		rpcServer.hubs.Reset()
+		hubAddressHealth.reset()
+		sendResultResponse(w, nil)
 		return
 	}
 	handleUnauthorized(w)
