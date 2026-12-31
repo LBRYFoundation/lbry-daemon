@@ -26,6 +26,12 @@ func NewContentServer(blobManager blob.BlobManager) *StreamServer {
 	})
 }
 
+// NewContentServerFetching serves streams whose blobs fetch gives: it returns a blob and whether it could be
+// had. It is how the server gets the blobs that are not in the blob manager from peers.
+func NewContentServerFetching(fetch func(blobHash string) ([]byte, bool)) *StreamServer {
+	return newServer(fetch)
+}
+
 func newServer(fetch func(blobHash string) ([]byte, bool)) *StreamServer {
 	contentServeMux := http.NewServeMux()
 

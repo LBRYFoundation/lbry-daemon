@@ -109,6 +109,11 @@ func DownloadBlob(ip net.IP, tcpPort int, blobHash string) ([]byte, error) {
 		return nil, fmt.Errorf("blob: peer has no data for %s", blobHash[:12])
 	}
 
+	// The length is the peer's word: more than a blob can hold is not a blob.
+	if resp.IncomingBlob.Length <= 0 || resp.IncomingBlob.Length > MaxBlobSize {
+		return nil, fmt.Errorf("blob: peer announced %d bytes for %s", resp.IncomingBlob.Length, blobHash[:12])
+	}
+
 	// Read exact number of blob bytes
 	blobData := make([]byte, resp.IncomingBlob.Length)
 	_, err = io.ReadFull(reader, blobData)
