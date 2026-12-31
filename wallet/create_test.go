@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -32,11 +33,13 @@ func TestAddMakesTheDirectoryAndTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("the wallet file has mode %v", info.Mode().Perm())
-	}
-	if folder, _ := os.Stat(dir); folder.Mode().Perm() != 0o700 {
-		t.Errorf("the wallet directory has mode %v", folder.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("the wallet file has mode %v", info.Mode().Perm())
+		}
+		if folder, _ := os.Stat(dir); folder.Mode().Perm() != 0o700 {
+			t.Errorf("the wallet directory has mode %v", folder.Mode().Perm())
+		}
 	}
 	content, _ := os.ReadFile(path)
 	var file struct {

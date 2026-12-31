@@ -5,6 +5,7 @@ import (
 	"lbry/daemon/crypto"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -188,8 +189,10 @@ func TestEncryptKeepsWhatItDoesNotKnow(t *testing.T) {
 	if file["future"] != "kept" || savedAccount(t, path)["future"] != "kept too" {
 		t.Errorf("unknown fields were lost: %s", content)
 	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
-		t.Errorf("the file has mode %v", info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+			t.Errorf("the file has mode %v", info.Mode().Perm())
+		}
 	}
 }
 
