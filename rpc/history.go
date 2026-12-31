@@ -334,10 +334,14 @@ func handleJSONRPCMessageSupportList(rpcServer *RPCServer, w http.ResponseWriter
 	})
 }
 
-// purchase_list lists what the wallet paid to watch or download. The daemon does not tell a purchase from any other
-// payment yet, so there are none to list.
+// purchase_list lists what the wallet paid to watch or download: the payment to the seller of each purchase,
+// with the id of the claim that was bought, newest first. claim_id keeps the purchases of that claim. The claim
+// itself is not looked up (resolve), so an item has no `claim`.
+//
+// Without a wallet there are no purchases, which is an empty page and not an error: the desktop app asks for
+// them on a new computer before a wallet is made.
 func handleJSONRPCMessagePurchaseList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	_, authenticated := rpcServer.authManager.ValidateUser(req)
+	user, authenticated := rpcServer.authManager.ValidateUser(req)
 	if !authenticated {
 		handleUnauthorized(w)
 		return
@@ -350,7 +354,68 @@ func handleJSONRPCMessagePurchaseList(rpcServer *RPCServer, w http.ResponseWrite
 	if !ok {
 		return
 	}
-	sendPage(w, []any{}, page, pageSize, noTotals)
+	claimID, err := GetStringParameter(paramsMap, "claim_id", false, "")
+	if err != nil {
+		sendErrorResponse(w, 400, err.Error())
+		return
+	}
+	walletID, err := GetStringParameter(paramsMap, "wallet_id", false, wallet.DEFAULT_WALLET)
+	if err != nil {
+		sendErrorResponse(w, 400, err.Error())
+		return
+	}
+	if rpcServer.walletManager.Read(user, walletID) == nil {
+		sendPage(w, []any{}, page, pageSize, noTotals)
+		return
+	}
+	ledger, ok := ledgerFor(rpcServer, w, user, paramsMap)
+	if !ok {
+		return
+	}
+	items := []any{}
+	for _, purchase := range ledger.Purchases() {
+		if claimID != "" && purchase.ClaimID != claimID {
+			continue
+		}
+		items = append(items, map[string]any{
+			"txid":          purchase.TxID,
+			"nout":          0,
+			"height":        max(purchase.Height, 0),
+			"amount":        wallet.FormatLBC(purchase.Amount),
+			"address":       purchase.Address,
+			"confirmations": ledger.Confirmations(purchase.Height),
+			"timestamp":     ledger.Timestamp(purchase.Height),
+			"type":          "purchase",
+			"claim_id":      purchase.ClaimID,
+			"is_my_input":   true,
+		})
+	}
+	sendPage(w, items, page, pageSize, noTotals)
+}
+
+// utxo_release lets go of the outputs lbry-sdk keeps aside while a transaction that spends them is on its way.
+// This daemon keeps none aside: it reads what is unspent from the wallet server each time. So there is nothing
+// to release, and the answer is lbry-sdk's, nothing.
+func handleJSONRPCMessageUtxoRelease(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
+	user, authenticated := rpcServer.authManager.ValidateUser(req)
+	if !authenticated {
+		handleUnauthorized(w)
+		return
+	}
+	paramsMap, ok := params.(map[string]any)
+	if !ok {
+		paramsMap = map[string]any{}
+	}
+	walletID, err := GetStringParameter(paramsMap, "wallet_id", false, wallet.DEFAULT_WALLET)
+	if err != nil {
+		sendErrorResponse(w, 400, err.Error())
+		return
+	}
+	if rpcServer.walletManager.Read(user, walletID) == nil {
+		sendErrorResponse(w, 400, "Wallet does not exist.")
+		return
+	}
+	sendResultResponse(w, nil)
 }
 
 // transactionItem is a transaction as transaction_list reports it. Its value is the net change of the wallet's
