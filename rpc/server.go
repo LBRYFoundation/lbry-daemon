@@ -694,28 +694,6 @@ func handleJSONRPCMessageBlobAnnounce(rpcServer *RPCServer, w http.ResponseWrite
 	handleUnauthorized(w)
 }
 
-func handleJSONRPCMessageBlobClean(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateAdminUser(req)
-	if authenticated {
-		_ = user
-		if rpcServer.blobManager == nil {
-			sendErrorResponse(w, 500, "Blob Manager component is not running.")
-			return
-		}
-
-		for _, blobHash := range rpcServer.blobManager.List() {
-			err := rpcServer.blobManager.Delete(blobHash)
-			if err != nil {
-				sendResultResponse(w, false)
-			}
-		}
-
-		sendResultResponse(w, true)
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageBlobDelete(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	user, authenticated := rpcServer.authManager.ValidateAdminUser(req)
 	if authenticated {
