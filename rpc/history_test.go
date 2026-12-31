@@ -97,7 +97,12 @@ func rawTx(inputs [][2]any, outputs []txOut) string {
 		amount := make([]byte, 8)
 		binary.LittleEndian.PutUint64(amount, output.amount)
 		b = append(b, amount...)
-		b = append(b, byte(len(output.script)))
+		// A compact size: a script of 253 bytes or more (a signed stream claim) takes three.
+		if len(output.script) >= 0xfd {
+			b = append(b, 0xfd, byte(len(output.script)), byte(len(output.script)>>8))
+		} else {
+			b = append(b, byte(len(output.script)))
+		}
 		b = append(b, output.script...)
 	}
 	return hex.EncodeToString(append(b, 0, 0, 0, 0))
@@ -121,6 +126,10 @@ func payScript(key *wallet.ExtendedPublicKey) []byte {
 }
 
 func push(data []byte) []byte {
+	if len(data) > 255 {
+		// OP_PUSHDATA2: a signed stream claim is longer than one byte can count.
+		return append([]byte{0x4d, byte(len(data)), byte(len(data) >> 8)}, data...)
+	}
 	if len(data) > 75 {
 		return append([]byte{0x4c, byte(len(data))}, data...)
 	}

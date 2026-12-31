@@ -1761,28 +1761,8 @@ func handleJSONRPCMessageStreamCostEstimate(rpcServer *RPCServer, w http.Respons
 	sendErrorResponse(w, 501, "Failed to get result")
 }
 
-func handleJSONRPCMessageStreamCreate(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageStreamList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	listOwnedClaims(rpcServer, w, req, params, []string{"stream"})
-}
-
-func handleJSONRPCMessageStreamUpdate(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
 }
 
 func handleJSONRPCMessageSupportSum(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
