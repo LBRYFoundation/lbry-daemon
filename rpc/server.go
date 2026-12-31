@@ -13,6 +13,7 @@ import (
 	"lbry/daemon/dht"
 	"lbry/daemon/reflector"
 	"lbry/daemon/settings"
+	"lbry/daemon/stream"
 	"lbry/daemon/wallet"
 	"math/rand"
 	"net"
@@ -39,6 +40,7 @@ type RPCServer struct {
 	walletManager wallet.WalletManager
 	hub           wallet.Hub
 	hubs          *hubPool
+	library       *stream.Library
 }
 
 func NewRPCServer(configuration settings.Configuration, authManager auth.AuthManager, blobManager blob.BlobManager, dhtNode *dht.Node, walletManager wallet.WalletManager) *RPCServer {
@@ -54,6 +56,7 @@ func NewRPCServer(configuration settings.Configuration, authManager auth.AuthMan
 	}
 	server.hubs = newHubPool(func() []hubServer { return serversFromSetting(configuration.Get("lbryum_servers")) })
 	server.hub = hubClient{server.hubs}
+	server.library = stream.NewLibraryOf(func() blob.BlobManager { return server.blobManager })
 
 	rpcServeMux.HandleFunc("/", server.handleJSONRPC)
 
@@ -716,29 +719,7 @@ func handleJSONRPCMessageBlobClean(rpcServer *RPCServer, w http.ResponseWriter, 
 	handleUnauthorized(w)
 }
 
-func handleJSONRPCMessageBlobDelete(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateAdminUser(req)
-	if authenticated {
-		_ = user
-
-		sendErrorResponse(w, 401, "Not exposed for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageBlobGet(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateAdminUser(req)
-	if authenticated {
-		_ = user
-
-		sendErrorResponse(w, 401, "Not exposed for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageBlobList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	user, authenticated := rpcServer.authManager.ValidateAdminUser(req)
 	if authenticated {
 		_ = user
@@ -1079,50 +1060,7 @@ func handleJSONRPCMessageFfmpegFind(rpcServer *RPCServer, w http.ResponseWriter,
 	handleUnauthorized(w)
 }
 
-func handleJSONRPCMessageFileDelete(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateAdminUser(req)
-	if authenticated {
-		_ = user
-
-		sendErrorResponse(w, 401, "Not exposed for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageFileList(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	_, authenticated := rpcServer.authManager.ValidateAdminUser(req)
-	if authenticated {
-		// TODO: The daemon does not track downloaded or kept files yet, so the list is empty.
-		sendEmptyPage(w, params)
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageFileReflect(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateAdminUser(req)
-	if authenticated {
-		_ = user
-
-		sendErrorResponse(w, 401, "Not exposed for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageFileSave(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateAdminUser(req)
-	if authenticated {
-		_ = user
-
-		sendErrorResponse(w, 401, "Not exposed for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageFileSetStatus(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	user, authenticated := rpcServer.authManager.ValidateAdminUser(req)
 	if authenticated {
 		_ = user
