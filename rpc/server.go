@@ -1775,26 +1775,6 @@ func handleJSONRPCMessageSupportSum(rpcServer *RPCServer, w http.ResponseWriter,
 	handleUnauthorized(w)
 }
 
-func handleJSONRPCMessageSyncApply(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
-func handleJSONRPCMessageSyncHash(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
-	user, authenticated := rpcServer.authManager.ValidateUser(req)
-	if authenticated {
-		_ = user
-		sendErrorResponse(w, 501, "Commands that require having a wallet are not implemented for now.")
-		return
-	}
-	handleUnauthorized(w)
-}
-
 func handleJSONRPCMessageTracemallocDisable(rpcServer *RPCServer, w http.ResponseWriter, req *http.Request, params any) {
 	sendErrorResponse(w, 404, "Tracemalloc has been deprecated.")
 }

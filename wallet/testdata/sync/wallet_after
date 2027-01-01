@@ -1,0 +1,82 @@
+{
+    "accounts": [
+        {
+            "address_generator": {
+                "change": {
+                    "gap": 6,
+                    "maximum_uses_per_address": 1
+                },
+                "name": "deterministic-chain",
+                "receiving": {
+                    "gap": 20,
+                    "maximum_uses_per_address": 2
+                }
+            },
+            "certificates": {
+                "bPeqU4sUznK4t3Tt7gvZZNaXgGD5zNqiUL": "-----BEGIN EC PRIVATE KEY-----\nMHQCAQEEIKMa2QFxlOPyVPEx//L9rU/9XkGoClGaJHOdhVJBtjh7oAcGBSuBBAAK\noUQDQgAEH6WhtYYoFPnSvK4YW0yntdk7c+L1N5TI94C6YrpMDkmSugNWMAkUYRVQ\nKOuC+ZyCGBbfzt692BRzVqcqQSDfIw==\n-----END EC PRIVATE KEY-----\n"
+            },
+            "encrypted": false,
+            "ledger": "lbc_mainnet",
+            "modified_on": 1800000000,
+            "name": "Renamed account",
+            "private_key": "xprv9s21ZrQH143K3x2ry4dNBCPwgykYnDvwosZ6BahqxzTLvHaJd7RaaxfdQoXwg2m9zYC28gGzVgSzEGj1F3u9unNH9hQoKKfRZ4dafj1ezhV",
+            "public_key": "xpub661MyMwAqRbcGS7L56ANYLLgF1b3BgeoB6Ugyy7TXKzKo5uTAejq8kz7G4iJcz2nTHyh5X3r75RTDyjBNJbK8AV6Gj4FT5Qpx2F7C7b4NmF",
+            "seed": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+        },
+        {
+            "address_generator": {
+                "name": "single-address"
+            },
+            "certificates": {},
+            "encrypted": false,
+            "ledger": "lbc_mainnet",
+            "modified_on": 1750000000,
+            "name": "Account #bWE1a4zLJDNbJN9SPGzufjipS7SPoVhCeU",
+            "private_key": "xprv9s21ZrQH143K34HSUFgQQvMerBTKZtuPuDZ4tH1gpS6NpLHLtzq4bDePDU4rnRG7C5mVcY7eAqzVNwgfRfhop4NiG9hVce5iubstpJS3Dne",
+            "public_key": "xpub661MyMwAqRbcFYMuaHDQn4JPQDHoyMdFGSUfgfRJNmdMh8cVSY9K91xs4kpbWPRWzfasXcQtyXQrawTKpRpj3a9ZMXDkHdWWFmTcmVqN4fN",
+            "seed": "legal winner thank year wave sausage worthy useful legal winner thank yellow"
+        }
+    ],
+    "name": "My Wallet",
+    "preferences": {
+        "added": {
+            "ts": 1700000300,
+            "value": [
+                1,
+                2,
+                3
+            ]
+        },
+        "local": {
+            "ts": 1700000050,
+            "value": {
+                "ms": 1700000000123,
+                "n": 3,
+                "none": null,
+                "on": true,
+                "ratio": 0.5,
+                "text": "line\nbreak\ttab"
+            }
+        },
+        "shared": {
+            "ts": 1700000200,
+            "value": {
+                "type": "object",
+                "value": {
+                    "subscriptions": [
+                        "lbry://@a#1"
+                    ],
+                    "tags": [
+                        "newer"
+                    ]
+                },
+                "version": "0.1"
+            }
+        },
+        "theme": {
+            "ts": 1798765165,
+            "value": "dark"
+        }
+    },
+    "version": 1
+}

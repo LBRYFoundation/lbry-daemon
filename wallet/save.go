@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"lbry/daemon/crypto"
 	"os"
 	"path/filepath"
 )
@@ -65,10 +66,16 @@ func patchWallet(existing []byte, wallet *Wallet) ([]byte, error) {
 		}
 		object, found := byKey[account.PublicKey]
 		if !found {
-			// A new account is written whole, which is only safe while nothing is encrypted: its secrets
-			// would be plain next to the encrypted ones of the others.
-			if wallet.IsEncrypted() {
-				return nil, errors.New("adding an account to an encrypted wallet is not supported")
+			// A new account is written whole. In a wallet that has a password its secrets are written
+			// encrypted with it, like those of the others: they must not be plain next to them.
+			password, locked := wallet.passwordForNewAccount()
+			if locked || account.Locked {
+				return nil, errors.New("adding an account to a locked wallet is not supported")
+			}
+			if password != "" {
+				if err := encryptSecrets(changes, account, password); err != nil {
+					return nil, err
+				}
 			}
 			accounts = append(accounts, changes)
 			continue
@@ -90,6 +97,30 @@ func patchWallet(existing []byte, wallet *Wallet) ([]byte, error) {
 
 	// Like lbry-sdk: indented by 4, keys sorted.
 	return json.MarshalIndent(file, "", "    ")
+}
+
+// passwordForNewAccount is the password a new account's secrets are written with, which is empty for a wallet
+// without one, and whether the wallet is locked, when nothing can be added.
+func (wallet *Wallet) passwordForNewAccount() (password string, locked bool) {
+	lockState.Lock()
+	defer lockState.Unlock()
+	return wallet.password, wallet.isLocked()
+}
+
+// encryptSecrets replaces the secrets in an account's object for the file with encrypted ones.
+func encryptSecrets(object map[string]json.RawMessage, account *Account, password string) error {
+	for key, value := range map[string]string{"seed": account.Seed, "private_key": account.PrivateKey} {
+		if value == "" {
+			continue
+		}
+		iv, err := crypto.NewIV()
+		if err != nil {
+			return err
+		}
+		object[key], _ = json.Marshal(crypto.Encrypt(password, value, iv[:]))
+	}
+	object["encrypted"] = json.RawMessage("true")
+	return nil
 }
 
 func toObject(value any) (map[string]json.RawMessage, error) {
